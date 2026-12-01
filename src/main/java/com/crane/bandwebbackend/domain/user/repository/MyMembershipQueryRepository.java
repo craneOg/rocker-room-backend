@@ -58,7 +58,7 @@ public class MyMembershipQueryRepository {
                         + " m.member_type, m.role, m.status, m.join_source, m.approved_at, m.invited_at, m.left_at,"
                         + " m.last_viewed_at, m.created_at, m.updated_at"
                         + " FROM membership m JOIN club c ON c.id = m.club_id JOIN users u ON u.id = m.user_id"
-                        + where(statuses)
+                        + listWhere(statuses)
                         + " ORDER BY m.last_viewed_at IS NULL, m.last_viewed_at DESC, m.id DESC"
                         + " LIMIT :size OFFSET :offset",
                 p,
@@ -87,7 +87,9 @@ public class MyMembershipQueryRepository {
 
     public long count(long userId, List<String> statuses, LocalDateTime utcNow) {
         return jdbc.queryForObject(
-                "SELECT COUNT(*) FROM membership m" + where(statuses), params(userId, statuses, utcNow), Long.class);
+                "SELECT COUNT(*) FROM membership m" + listWhere(statuses),
+                params(userId, statuses, utcNow),
+                Long.class);
     }
 
     @Getter
@@ -132,7 +134,12 @@ public class MyMembershipQueryRepository {
         return out;
     }
 
-    // 만료된 초대(invited_at + 1개월, KST 달력)는 배지·목록 모두에서 뺀다
+    // 목록은 만료된 초대도 포함한다(FE가 invitationExpiresAt으로 만료 안내를 표시)
+    private static String listWhere(List<String> statuses) {
+        return " WHERE m.user_id = :userId" + (statuses.isEmpty() ? "" : " AND m.status IN (:statuses)");
+    }
+
+    // 배지 건수 전용: 만료된 초대(invited_at + 1개월, KST 달력)는 뺀다
     private static String where(List<String> statuses) {
         return " WHERE m.user_id = :userId AND (m.status <> 'INVITED' OR "
                 + InvitationExpiry.expiresAtUtcSql("m.invited_at") + " > :now)"
