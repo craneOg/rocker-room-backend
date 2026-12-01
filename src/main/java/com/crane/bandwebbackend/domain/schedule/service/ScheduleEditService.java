@@ -208,11 +208,13 @@ public class ScheduleEditService {
         PracticeSchedule schedule = schedules
                 .findByIdAndPerformance_IdAndPerformance_Club_Id(scheduleId, performanceId, clubId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "일정을 찾을 수 없습니다."));
-        // 일반 회원에게는 확정되었고 본인이 참석 대상인 일정의 경고만 허용한다.
+        // 일반 회원은 상세를 볼 수 있는 확정·취소 일정만 조회하며(임시 일정은 404), 참석 대상이 아니면 빈 목록을 돌려준다.
         if (actor.getRole() != MembershipRole.CLUB_ADMIN) {
-            if (schedule.getStatus() != ScheduleStatus.CONFIRMED
-                    || !attendeeIds(scheduleId).contains(actor.getId())) {
+            if (schedule.getStatus() == ScheduleStatus.TENTATIVE) {
                 throw new BusinessException(ErrorCode.NOT_FOUND, "일정을 찾을 수 없습니다.");
+            }
+            if (!attendeeIds(scheduleId).contains(actor.getId())) {
+                return List.of();
             }
         }
         // 시간 충돌·시즌 경고와 곡별 파트 부족 경고를 하나의 목록으로 합친다.
