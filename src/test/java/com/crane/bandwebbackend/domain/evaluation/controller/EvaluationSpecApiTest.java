@@ -64,4 +64,25 @@ class EvaluationSpecApiTest extends SongApiTestSupport {
                 .andExpect(jsonPath("$.error.code").value("RULE_VIOLATION"))
                 .andExpect(jsonPath("$.error.details[0].reason").value("OUT_OF_CANDIDATE_SCOPE"));
     }
+
+    @Test
+    @DisplayName("API-158 곡 안에 playability·votes, teamId 필터는 팀 범위 곡만, answered는 선택한 탭 응답만")
+    void matrixShapeTeamFilterAndTabResponseRate() throws Exception {
+        team(100, "A팀", "APPROVED", 2);
+        song(100, "팀곡", null, "PROPOSED");
+        song(101, "전체곡", null, "PROPOSED");
+        jdbc.update("UPDATE song SET candidate_team_id = 100 WHERE id = 100");
+        send(put(BASE + "/songs/100/votes/me"), MEMBER, "{\"score\":1}").andExpect(status().isOk());
+
+        send(get(BASE + "/evaluations?type=PLAYABILITY&teamId=100"), ADMIN, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.songs.length()").value(1))
+                .andExpect(jsonPath("$.data.songs[0].songId").value("100"))
+                .andExpect(jsonPath("$.data.songs[0].playability").isArray())
+                .andExpect(jsonPath("$.data.songs[0].votes.length()").value(1))
+                .andExpect(jsonPath("$.data.responseRate.answered").value(0))
+                .andExpect(jsonPath("$.data.responseRate.total").value(1));
+        send(get(BASE + "/evaluations?type=VOTE&teamId=100"), ADMIN, null)
+                .andExpect(jsonPath("$.data.responseRate.answered").value(1));
+    }
 }
