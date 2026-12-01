@@ -177,4 +177,27 @@ class ScheduleSpecAlignmentIntegrationTest {
                 .satisfies(e -> assertRuleViolation(e, "teamIds", "TEAM_NOT_APPROVED"));
         edits.edit(1L, 1L, 61L, 1L, mapper.readTree(keep));
     }
+
+    @Test
+    @DisplayName("API-110 다른 공연의 비승인 팀·곡은 상태와 무관하게 404(G-04, 존재·상태 비노출)")
+    void editHidesOtherPerformanceLinkTargets() throws Exception {
+        jdbc.update("INSERT INTO performance (id, club_id, title, preset, status, created_by_user_id)"
+                + " VALUES (2, 1, '다른공연', 'CUSTOM', 'ACTIVE', 1)");
+        jdbc.update("INSERT INTO team (id,performance_id,name,status,source,created_by_user_id) VALUES"
+                + " (21,2,'타공연제출팀','SUBMITTED','ADMIN',1)");
+        jdbc.update("INSERT INTO song (id,performance_id,title,status,withdrawal_type,proposed_by_membership_id)"
+                + " VALUES (21,2,'타공연철회곡','WITHDRAWN','PROPOSER',1)");
+        insertSchedule(71, "TENTATIVE");
+        String version =
+                jdbc.queryForObject("SELECT CAST(version AS CHAR) FROM practice_schedule WHERE id=71", String.class);
+        for (String body : new String[] {
+            "{\"version\":\"" + version + "\",\"teamIds\":[\"21\"]}",
+            "{\"version\":\"" + version + "\",\"songIds\":[\"21\"]}"
+        }) {
+            assertThatThrownBy(() -> edits.edit(1L, 1L, 71L, 1L, mapper.readTree(body)))
+                    .isInstanceOfSatisfying(
+                            BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.NOT_FOUND));
+        }
+    }
 }

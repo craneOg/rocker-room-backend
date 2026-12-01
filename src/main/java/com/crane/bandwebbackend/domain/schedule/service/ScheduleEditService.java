@@ -137,6 +137,7 @@ public class ScheduleEditService {
         }
         // E-03: 새로 추가하는 팀·곡 연결만 상태를 검사한다(기존 연결은 허용).
         requireLinkable(
+                performanceId,
                 scheduleId,
                 body.has("teamIds") ? ids(body.get("teamIds"), "teamIds") : List.of(),
                 body.has("songIds") ? ids(body.get("songIds"), "songIds") : List.of());
@@ -197,12 +198,12 @@ public class ScheduleEditService {
 
     /** E-03: 연결 팀은 APPROVED, 연결 곡은 PROPOSED·CONFIRMED여야 한다. scheduleId가 있으면 기존 연결은 제외한다. */
     @Transactional(readOnly = true)
-    public void requireLinkable(Long scheduleId, List<Long> teamIds, List<Long> songIds) {
+    public void requireLinkable(Long performanceId, Long scheduleId, List<Long> teamIds, List<Long> songIds) {
         List<ErrorDetail> details = new ArrayList<>();
-        if (!unlinkableTeamIds(scheduleId, teamIds).isEmpty()) {
+        if (!unlinkableTeamIds(performanceId, scheduleId, teamIds).isEmpty()) {
             details.add(ErrorDetail.of("teamIds", "TEAM_NOT_APPROVED"));
         }
-        if (!unlinkableSongIds(scheduleId, songIds).isEmpty()) {
+        if (!unlinkableSongIds(performanceId, scheduleId, songIds).isEmpty()) {
             details.add(ErrorDetail.of("songIds", "SONG_NOT_LINKABLE"));
         }
         if (!details.isEmpty()) {
@@ -210,8 +211,8 @@ public class ScheduleEditService {
         }
     }
 
-    /** 새로 연결하는 팀 중 APPROVED가 아닌 팀 ID. 없는 팀은 기존 404 검사에 맡긴다. */
-    public List<Long> unlinkableTeamIds(Long scheduleId, List<Long> teamIds) {
+    /** 새로 연결하는 팀 중 APPROVED가 아닌 팀 ID. 없는 팀·다른 공연 팀은 기존 404 검사에 맡긴다(G-04). */
+    public List<Long> unlinkableTeamIds(Long performanceId, Long scheduleId, List<Long> teamIds) {
         Set<Long> existing = new HashSet<>();
         if (scheduleId != null) {
             teamLinks
@@ -222,13 +223,15 @@ public class ScheduleEditService {
                 .filter(id -> !existing.contains(id))
                 .filter(id -> {
                     Team team = entityManager.find(Team.class, id);
-                    return team != null && team.getStatus() != TeamStatus.APPROVED;
+                    return team != null
+                            && team.getPerformance().getId().equals(performanceId)
+                            && team.getStatus() != TeamStatus.APPROVED;
                 })
                 .toList();
     }
 
-    /** 새로 연결하는 곡 중 PROPOSED·CONFIRMED가 아닌 곡 ID. 없는 곡은 기존 404 검사에 맡긴다. */
-    public List<Long> unlinkableSongIds(Long scheduleId, List<Long> songIds) {
+    /** 새로 연결하는 곡 중 PROPOSED·CONFIRMED가 아닌 곡 ID. 없는 곡·다른 공연 곡은 기존 404 검사에 맡긴다(G-04). */
+    public List<Long> unlinkableSongIds(Long performanceId, Long scheduleId, List<Long> songIds) {
         Set<Long> existing = new HashSet<>();
         if (scheduleId != null) {
             songLinks
@@ -240,6 +243,7 @@ public class ScheduleEditService {
                 .filter(id -> {
                     Song song = entityManager.find(Song.class, id);
                     return song != null
+                            && song.getPerformance().getId().equals(performanceId)
                             && song.getStatus() != SongStatus.PROPOSED
                             && song.getStatus() != SongStatus.CONFIRMED;
                 })
