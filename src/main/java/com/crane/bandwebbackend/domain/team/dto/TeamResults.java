@@ -2,12 +2,8 @@ package com.crane.bandwebbackend.domain.team.dto;
 
 import com.crane.bandwebbackend.domain.song.dto.SongResponse;
 import com.crane.bandwebbackend.domain.team.entity.TeamStatus;
-import com.crane.bandwebbackend.global.response.Effects;
 import com.crane.bandwebbackend.global.response.PageResponse;
-import com.crane.bandwebbackend.global.response.Warning;
-import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
-import java.util.List;
 import java.util.Map;
 import lombok.Builder;
 import lombok.Getter;
@@ -15,18 +11,6 @@ import lombok.Getter;
 public final class TeamResults {
 
     private TeamResults() {}
-
-    // 팀 변경 응답: {team, warnings, effects?}
-    @Getter
-    @Builder
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    public static class Result {
-
-        private final TeamResponse team;
-        private final SongResponse song;
-        private final List<Warning> warnings;
-        private final Effects effects;
-    }
 
     // API-086: {team, song}
     @Getter

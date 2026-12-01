@@ -6,10 +6,12 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.crane.bandwebbackend.domain.participant.dto.ParticipantMutationResult;
 import com.crane.bandwebbackend.domain.participant.dto.ParticipantRemovalRequest;
+import com.crane.bandwebbackend.domain.participant.entity.PerformanceMember;
 import com.crane.bandwebbackend.domain.participant.service.MyParticipationReader;
 import com.crane.bandwebbackend.domain.participant.service.ParticipantBulkDecisionService;
 import com.crane.bandwebbackend.domain.participant.service.ParticipantBulkService;
@@ -30,11 +32,12 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 class PerformanceMemberControllerTest {
 
+    private final ParticipantDecisionService decisions = mock(ParticipantDecisionService.class);
     private final ParticipantRemovalService removal = mock(ParticipantRemovalService.class);
     private final CurrentActor actor = mock(CurrentActor.class);
     private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new PerformanceMemberController(
                     mock(PerformanceMemberService.class),
-                    mock(ParticipantDecisionService.class),
+                    decisions,
                     mock(ParticipantBulkService.class),
                     mock(ParticipantImpactService.class),
                     removal,
@@ -87,5 +90,33 @@ class PerformanceMemberControllerTest {
                 .andExpect(status().isBadRequest());
 
         verifyNoInteractions(removal);
+    }
+
+    // API-057: 058·060과 같은 {resource, warnings, effects(3종 키)} 형식
+    @Test
+    void approveReturnsMutationResult() throws Exception {
+        when(actor.requireUserId()).thenReturn(7L);
+        PerformanceMember member = mock(PerformanceMember.class, org.mockito.Answers.RETURNS_DEEP_STUBS);
+        when(member.getId()).thenReturn(3L);
+        when(decisions.approve(
+                        org.mockito.ArgumentMatchers.anyLong(),
+                        org.mockito.ArgumentMatchers.anyLong(),
+                        org.mockito.ArgumentMatchers.anyLong(),
+                        org.mockito.ArgumentMatchers.anyLong(),
+                        org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any()))
+                .thenReturn(member);
+
+        mvc.perform(post("/api/v1/clubs/1/performances/2/members/3/approve")
+                        .header("X-Requested-With", "XMLHttpRequest")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"performanceVersion\":\"0\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.resource.id").value("3"))
+                .andExpect(jsonPath("$.data.warnings").isArray())
+                .andExpect(
+                        jsonPath("$.data.effects.approvedPerformanceMemberIds").isArray())
+                .andExpect(jsonPath("$.data.effects.affectedScheduleIds").isArray())
+                .andExpect(jsonPath("$.data.effects.affectedUserIds").isArray());
     }
 }

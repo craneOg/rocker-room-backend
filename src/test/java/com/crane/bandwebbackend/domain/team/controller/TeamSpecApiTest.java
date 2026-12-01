@@ -81,6 +81,11 @@ class TeamSpecApiTest extends SongApiTestSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.effects.rejectedPerformanceMemberIds.length()")
                         .value(1))
+                .andExpect(jsonPath("$.data.effects.withdrawnSongIds").isArray())
+                .andExpect(
+                        jsonPath("$.data.effects.approvedPerformanceMemberIds").isArray())
+                .andExpect(jsonPath("$.data.effects.affectedScheduleIds").isArray())
+                .andExpect(jsonPath("$.data.effects.affectedUserIds").isArray())
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
@@ -92,7 +97,7 @@ class TeamSpecApiTest extends SongApiTestSupport {
                 .isZero();
         assertThat(jdbc.queryForObject("SELECT leader_member_id FROM team WHERE id = ?", Long.class, teamId))
                 .isEqualTo(2L);
-        assertThat((String) JsonPath.read(rejected, "$.data.team.version"))
+        assertThat((String) JsonPath.read(rejected, "$.data.resource.version"))
                 .isEqualTo(String.valueOf(version("team", Long.parseLong(teamId))));
         send(get(BASE + "/teams/" + teamId), ADMIN, null)
                 .andExpect(jsonPath("$.data.team.leaderMembershipId").value("2"))
@@ -105,7 +110,14 @@ class TeamSpecApiTest extends SongApiTestSupport {
         send(post(BASE + "/teams/" + teamId + "/submit"), MEMBER, "{" + v("team", id) + "}")
                 .andExpect(status().isOk());
         send(post(BASE + "/teams/" + teamId + "/approve"), ADMIN, "{" + v("team", id) + "}")
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.resource.id").value(teamId))
+                .andExpect(jsonPath("$.data.team").doesNotExist())
+                .andExpect(jsonPath("$.data.warnings").isArray())
+                .andExpect(
+                        jsonPath("$.data.effects.approvedPerformanceMemberIds").isArray())
+                .andExpect(jsonPath("$.data.effects.affectedScheduleIds").isArray())
+                .andExpect(jsonPath("$.data.effects.affectedUserIds").isArray());
         assertThat(jdbc.queryForObject(
                         "SELECT COUNT(*) FROM team_member tm JOIN performance_member pm ON pm.id = tm.performance_member_id"
                                 + " WHERE tm.team_id = ? AND pm.status <> 'APPROVED'",
@@ -160,7 +172,9 @@ class TeamSpecApiTest extends SongApiTestSupport {
     void lockedRenameAudit() throws Exception {
         lockedTeam();
         send(patch(BASE + "/teams/100"), ADMIN, "{" + v("team", 100) + ",\"name\":\"새팀\",\"reason\":\"개명\"}")
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value("100"))
+                .andExpect(jsonPath("$.data.team").doesNotExist());
 
         String detail = lockedAuditDetail("TEAM", 100);
         assertThat((String) JsonPath.read(detail, "$.teamName.from")).isEqualTo("1팀");
@@ -272,7 +286,11 @@ class TeamSpecApiTest extends SongApiTestSupport {
     @DisplayName("API-155 teamId만으로 기본 팀을 지정한다")
     void setDefaultWithTeamIdOnly() throws Exception {
         team(100, "1팀", "APPROVED", 2);
-        send(put(BASE + "/teams/default"), ADMIN, "{\"teamId\":\"100\"}").andExpect(status().isOk());
+        send(put(BASE + "/teams/default"), ADMIN, "{\"teamId\":\"100\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value("100"))
+                .andExpect(jsonPath("$.data.team").doesNotExist())
+                .andExpect(jsonPath("$.data.resource").doesNotExist());
         assertThat(jdbc.queryForObject("SELECT is_default FROM team WHERE id = 100", Boolean.class))
                 .isTrue();
     }
