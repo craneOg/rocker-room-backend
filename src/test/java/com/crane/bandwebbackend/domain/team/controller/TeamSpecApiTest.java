@@ -13,6 +13,8 @@ import com.crane.bandwebbackend.domain.song.SongApiTestSupport;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 // 팀 API 명세 정합성: #126 #128 #129 #138
 class TeamSpecApiTest extends SongApiTestSupport {
@@ -110,6 +112,45 @@ class TeamSpecApiTest extends SongApiTestSupport {
                         Integer.class,
                         id))
                 .isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("#146 다른 작성 중·심사 대기 팀에도 소속된 참여자는 거절하지 않고 APPLIED로 두며 그 팀은 변경하지 않는다")
+    void rejectKeepsApplicantOfOtherActiveTeam(boolean submitOther) throws Exception {
+        long x = createTeamAs(MEMBER_B, "X팀", false);
+        long y = createTeamAs(MEMBER_B, "Y팀", submitOther);
+
+        send(post(BASE + "/teams/" + x + "/reject"), ADMIN, "{" + v("team", x) + ",\"reason\":\"보류\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.effects.rejectedPerformanceMemberIds.length()")
+                        .value(0));
+        assertThat(jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM performance_member WHERE status = 'REJECTED'", Integer.class))
+                .isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM team WHERE id = ?", Integer.class, y))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM team_member WHERE team_id = ?", Integer.class, y))
+                .isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT status FROM team WHERE id = ?", String.class, y))
+                .isEqualTo(submitOther ? "SUBMITTED" : "DRAFT");
+    }
+
+    private long createTeamAs(long user, String name, boolean submit) throws Exception {
+        String created = send(
+                        post(BASE + "/teams"),
+                        user,
+                        "{\"name\":\"" + name + "\",\"members\":[{\"membershipId\":\"2\"}]}")
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        long id = Long.parseLong(JsonPath.read(created, "$.data.resource.id"));
+        if (submit || name.startsWith("X")) {
+            send(post(BASE + "/teams/" + id + "/submit"), user, "{" + v("team", id) + "}")
+                    .andExpect(status().isOk());
+        }
+        return id;
     }
 
     // ---------- #129 감사 detail ----------

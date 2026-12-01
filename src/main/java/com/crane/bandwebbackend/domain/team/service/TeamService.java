@@ -577,14 +577,15 @@ public class TeamService {
                 .build();
     }
 
-    // 다른 팀의 승인 팀원이거나 다른 승인 근거(임원 지정·본인 신청)가 있으면 그대로 둠.
+    // 다른 팀(작성 중·심사 대기·승인)의 팀원이거나 다른 승인 근거(임원 지정·본인 신청)가 있으면 그대로 둠.
     // 거절된 참여자는 P-07: 팀장이면 승계(U-05), 팀원·연주자에서 제거
     private List<Long> rejectTeamOnlyApplicants(Long performanceId, Long teamId) {
         Map<Long, Team> teams = getTeams(performanceId).stream().collect(Collectors.toMap(Team::getId, t -> t));
         List<TeamMember> all = membersOfPerformance(performanceId);
-        Set<Long> inOtherApproved = all.stream()
+        Set<Long> inOtherActive = all.stream()
                 .filter(m -> !m.getTeam().getId().equals(teamId)
-                        && teams.get(m.getTeam().getId()).getStatus() == TeamStatus.APPROVED)
+                        && Set.of(TeamStatus.DRAFT, TeamStatus.SUBMITTED, TeamStatus.APPROVED)
+                                .contains(teams.get(m.getTeam().getId()).getStatus()))
                 .map(m -> m.getPerformanceMember().getId())
                 .collect(Collectors.toSet());
         List<PerformanceMember> targets = all.stream()
@@ -592,7 +593,7 @@ public class TeamService {
                 .map(TeamMember::getPerformanceMember)
                 .filter(pm -> pm.getStatus() == PerformanceMemberStatus.APPLIED
                         && pm.getSource() == PerformanceMemberSource.TEAM_SUBMISSION
-                        && !inOtherApproved.contains(pm.getId()))
+                        && !inOtherActive.contains(pm.getId()))
                 .toList();
         // 전원 먼저 거절해야 팀장 승계 후보에서 빠진다
         targets.forEach(PerformanceMember::reject);
