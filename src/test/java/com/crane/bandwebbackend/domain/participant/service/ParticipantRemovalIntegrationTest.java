@@ -345,6 +345,25 @@ class ParticipantRemovalIntegrationTest {
         assertRemoved(reject ? "REJECTED" : "WITHDRAWN");
     }
 
+    @ParameterizedTest
+    @CsvSource({"API-009", "API-030", "API-060"})
+    @DisplayName("#111 승계 안내가 남은 팀이 DRAFT로 돌아온 뒤 팀장이 빠져도 팀과 안내를 함께 삭제한다")
+    void draftTeamWithStaleSuccessionNoticeIsDeleted(String api) {
+        jdbc.update("UPDATE team SET status='DRAFT' WHERE id=1");
+        jdbc.update("INSERT INTO succession_notice (user_id,club_id,notice_type,performance_id,team_id,confirmed_at)"
+                + " VALUES (1,1,'TEAM_LEADER',1,1,NOW(6))");
+        switch (api) {
+            case "API-009" ->
+                new TransactionTemplate(transactionManager)
+                        .executeWithoutResult(tx -> withdrawal.withdrawForAccount(1L, 2L, null, new HashMap<>()));
+            case "API-030" -> withdrawal.withdraw(1L, 2L, 1L, null);
+            default -> removal.remove(1L, 1L, 2L, 1L, request(), false);
+        }
+        assertThat(count("SELECT COUNT(*) FROM team WHERE id=1")).isZero();
+        assertThat(count("SELECT COUNT(*) FROM succession_notice WHERE team_id=1"))
+                .isZero();
+    }
+
     @Test
     @DisplayName("U-06 임원 승계는 후임에게 ADMIN 안내와 감사 기록을 같은 트랜잭션에 남긴다")
     void adminSuccessionNotice() {
