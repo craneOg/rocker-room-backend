@@ -128,7 +128,7 @@ public class PerformanceMemberController {
 
     /** 공연 참여 승인한다 */
     @PostMapping("/members/{performanceMemberId}/approve")
-    public ResponseEntity<ApiResponse<ParticipantResponse>> approve(
+    public ResponseEntity<ApiResponse<ParticipantMutationResult>> approve(
             @PathVariable String clubId,
             @PathVariable String performanceId,
             @PathVariable String performanceMemberId,
@@ -141,7 +141,10 @@ public class PerformanceMemberController {
                 currentActor.requireUserId(),
                 body.getPerformanceVersion(),
                 body.getReason());
-        return ResponseEntity.ok(ApiResponse.ok(ParticipantResponse.from(member)));
+        return ResponseEntity.ok(ApiResponse.ok(new ParticipantMutationResult(
+                ParticipantResponse.from(member),
+                List.of(),
+                new ParticipantMutationResult.Effects(List.of(), List.of(), List.of()))));
     }
 
     /** 공연 참여 변경 영향을 조회한다 */

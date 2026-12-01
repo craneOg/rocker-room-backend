@@ -333,7 +333,7 @@ public class TeamService {
     // ---------- API-064 팀명 변경 ----------
 
     @Transactional
-    public TeamResults.Result rename(PerformanceRef ref, Long teamId, TeamRequests.Rename req) {
+    public TeamResponse rename(PerformanceRef ref, Long teamId, TeamRequests.Rename req) {
         PerformanceAccess access = accessService.getForUpdate(ref);
         access.requireEditable();
         Team team = getTeam(access.performanceId(), teamId);
@@ -353,13 +353,13 @@ public class TeamService {
         String oldName = team.getName();
         team.rename(name);
         auditIfLocked(access, team, req.getReason(), Map.of("teamName", fromTo(oldName, name)));
-        return result(access, team, List.of());
+        return respond(access, team);
     }
 
     // ---------- API-065 팀원 추가 ----------
 
     @Transactional
-    public TeamResults.Result addMember(PerformanceRef ref, Long teamId, TeamRequests.AddMember req) {
+    public MutationResult<TeamResponse> addMember(PerformanceRef ref, Long teamId, TeamRequests.AddMember req) {
         // X-03: LOCKED 예외 수정은 공연 행을 먼저 잠그고, 그다음 팀 행(#80)
         PerformanceAccess access = accessService.getForUpdate(ref);
         access.requireEditable();
@@ -394,7 +394,7 @@ public class TeamService {
     // ---------- API-066 대표 파트 변경 ----------
 
     @Transactional
-    public TeamResults.Result changeMemberPart(
+    public MutationResult<TeamResponse> changeMemberPart(
             PerformanceRef ref, Long teamId, Long teamMemberId, TeamRequests.ChangePart req) {
         PerformanceAccess access = accessService.getForUpdate(ref);
         access.requireEditable();
@@ -419,7 +419,7 @@ public class TeamService {
     // ---------- API-067 팀원 제외 ----------
 
     @Transactional
-    public TeamResults.Result removeMember(
+    public MutationResult<TeamResponse> removeMember(
             PerformanceRef ref, Long teamId, Long teamMemberId, TeamRequests.RemoveMember req) {
         PerformanceAccess access = accessService.getForUpdate(ref);
         access.requireEditable();
@@ -468,7 +468,7 @@ public class TeamService {
     // ---------- API-068 팀장 교체 ----------
 
     @Transactional
-    public TeamResults.Result changeLeader(PerformanceRef ref, Long teamId, TeamRequests.Leader req) {
+    public TeamResponse changeLeader(PerformanceRef ref, Long teamId, TeamRequests.Leader req) {
         PerformanceAccess access = accessService.getForUpdate(ref);
         access.requireEditable();
         Team team = getTeam(access.performanceId(), teamId);
@@ -502,13 +502,13 @@ public class TeamService {
                 team,
                 req.getReason(),
                 Map.of("leaderMembershipId", fromTo(oldLeaderMembershipId, req.getLeaderMembershipId())));
-        return result(access, team, List.of());
+        return respond(access, team);
     }
 
     // ---------- API-069~074 상태 전이 ----------
 
     @Transactional
-    public TeamResults.Result submit(PerformanceRef ref, Long teamId, TeamRequests.Transition req) {
+    public MutationResult<TeamResponse> submit(PerformanceRef ref, Long teamId, TeamRequests.Transition req) {
         return transition(ref, teamId, req, false, (access, team) -> {
             if (!access.isAdmin()) {
                 PerformancePolicy policy = accessService.getPolicy(access.performanceId());
@@ -527,17 +527,37 @@ public class TeamService {
     }
 
     @Transactional
-    public TeamResults.Result unsubmit(PerformanceRef ref, Long teamId, TeamRequests.Transition req) {
+    public MutationResult<TeamResponse> unsubmit(PerformanceRef ref, Long teamId, TeamRequests.Transition req) {
         return transition(ref, teamId, req, false, (access, team) -> team.unsubmit());
     }
 
     // 승인 시 APPLIED 팀원도 함께 APPROVED
     @Transactional
-    public TeamResults.Result approve(PerformanceRef ref, Long teamId, TeamRequests.Transition req) {
-        return transition(ref, teamId, req, true, (access, team) -> {
+    public MutationResult<TeamResponse> approve(PerformanceRef ref, Long teamId, TeamRequests.Transition req) {
+        List<Long> approved = new ArrayList<>();
+        MutationResult<TeamResponse> r = transition(ref, teamId, req, true, (access, team) -> {
             team.approve();
-            membersOf(teamId).forEach(m -> m.getPerformanceMember().approve());
+            membersOf(teamId).forEach(m -> {
+                PerformanceMember pm = m.getPerformanceMember();
+                if (pm.getStatus() == PerformanceMemberStatus.APPLIED) {
+                    approved.add(pm.getId());
+                }
+                pm.approve();
+            });
         });
+        return MutationResult.<TeamResponse>builder()
+                .resource(r.getResource())
+                .warnings(r.getWarnings())
+                .effects(commonEffects().approvedPerformanceMemberIds(approved).build())
+                .build();
+    }
+
+    // 072·073 effects는 공통 3종 키를 빈 배열로 항상 포함
+    private static Effects.EffectsBuilder commonEffects() {
+        return Effects.builder()
+                .approvedPerformanceMemberIds(List.of())
+                .affectedScheduleIds(List.of())
+                .affectedUserIds(List.of());
     }
 
     /**
@@ -546,12 +566,12 @@ public class TeamService {
      * 팀 범위 선정곡이 있으면 확인 필요(0.1)
      */
     @Transactional
-    public TeamResults.Result reject(PerformanceRef ref, Long teamId, TeamRequests.Transition req) {
+    public MutationResult<TeamResponse> reject(PerformanceRef ref, Long teamId, TeamRequests.Transition req) {
         if (req.getReason() == null || req.getReason().isBlank()) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "REASON_REQUIRED", "반려 사유를 입력해 주세요.");
         }
         Effects[] effects = new Effects[1];
-        TeamResults.Result r = transition(ref, teamId, req, true, (access, team) -> {
+        MutationResult<TeamResponse> r = transition(ref, teamId, req, true, (access, team) -> {
             if (!req.isConfirmed() && songSupport.countConfirmedInScope(teamId) > 0) {
                 throw BusinessException.confirmationRequired(
                         "이 팀 범위의 선정곡이 있습니다. 확인 후 다시 요청해 주세요.",
@@ -565,13 +585,13 @@ public class TeamService {
             team.reject(req.getReason().strip());
             List<Long> withdrawn = songSupport.withdrawCandidates(teamId);
             List<Long> rejected = rejectTeamOnlyApplicants(access.performanceId(), teamId);
-            effects[0] = Effects.builder()
+            effects[0] = commonEffects()
                     .withdrawnSongIds(withdrawn)
                     .rejectedPerformanceMemberIds(rejected)
                     .build();
         });
-        return TeamResults.Result.builder()
-                .team(r.getTeam())
+        return MutationResult.<TeamResponse>builder()
+                .resource(r.getResource())
                 .warnings(List.of())
                 .effects(effects[0])
                 .build();
@@ -608,9 +628,9 @@ public class TeamService {
 
     /** API-073 철회. 승인 팀 해체는 A만. 담당 선정곡이 있거나 기본 팀이면 거절. 팀 범위 후보곡은 TEAM_WITHDRAWN. */
     @Transactional
-    public TeamResults.Result withdraw(PerformanceRef ref, Long teamId, TeamRequests.Transition req) {
+    public MutationResult<TeamResponse> withdraw(PerformanceRef ref, Long teamId, TeamRequests.Transition req) {
         Effects[] effects = new Effects[1];
-        TeamResults.Result r = transition(ref, teamId, req, false, (access, team) -> {
+        MutationResult<TeamResponse> r = transition(ref, teamId, req, false, (access, team) -> {
             if (team.getStatus() == TeamStatus.APPROVED) {
                 access.requireAdmin();
             }
@@ -622,12 +642,12 @@ public class TeamService {
                         ErrorCode.STATE_CONFLICT, "TEAM_ASSIGNED_TO_SONG", "담당 선정곡이 남아 있는 팀은 철회할 수 없습니다.");
             }
             team.withdraw();
-            effects[0] = Effects.builder()
+            effects[0] = commonEffects()
                     .withdrawnSongIds(songSupport.withdrawCandidates(teamId))
                     .build();
         });
-        return TeamResults.Result.builder()
-                .team(r.getTeam())
+        return MutationResult.<TeamResponse>builder()
+                .resource(r.getResource())
                 .warnings(List.of())
                 .effects(effects[0])
                 .build();
@@ -635,12 +655,12 @@ public class TeamService {
 
     // REJECTED·WITHDRAWN → DRAFT. 철회된 곡은 되살리지 않음
     @Transactional
-    public TeamResults.Result reopen(PerformanceRef ref, Long teamId, TeamRequests.Transition req) {
+    public MutationResult<TeamResponse> reopen(PerformanceRef ref, Long teamId, TeamRequests.Transition req) {
         return transition(ref, teamId, req, false, (access, team) -> team.reopen());
     }
 
     // 069~074 공통: 공연 ACTIVE에서만, 참여 상태는 전이별로 처리
-    private TeamResults.Result transition(
+    private MutationResult<TeamResponse> transition(
             PerformanceRef ref,
             Long teamId,
             TeamRequests.Transition req,
@@ -665,7 +685,7 @@ public class TeamService {
 
     // F-03: 기존 해제와 새 지정을 한 트랜잭션에서 → 기본 팀은 항상 하나
     @Transactional
-    public TeamResults.Result setDefault(PerformanceRef ref, TeamRequests.Default req) {
+    public TeamResponse setDefault(PerformanceRef ref, TeamRequests.Default req) {
         PerformanceAccess access = accessService.getForUpdate(ref);
         access.requireAdmin();
         access.requireEditable();
@@ -688,7 +708,7 @@ public class TeamService {
                 "{\"from\":"
                         + previous.stream().map(t -> String.valueOf(t.getId())).toList() + ",\"to\":" + team.getId()
                         + "}"));
-        return result(access, team, List.of());
+        return respond(access, team);
     }
 
     // ---------- API-086 곡 연주자로 팀 만들기 (SongService에서 호출) ----------
@@ -749,9 +769,9 @@ public class TeamService {
 
     // ---------- 공통 검사 ----------
 
-    private TeamResults.Result result(PerformanceAccess access, Team team, List<Warning> warnings) {
-        return TeamResults.Result.builder()
-                .team(respond(access, team))
+    private MutationResult<TeamResponse> result(PerformanceAccess access, Team team, List<Warning> warnings) {
+        return MutationResult.<TeamResponse>builder()
+                .resource(respond(access, team))
                 .warnings(warnings)
                 .build();
     }

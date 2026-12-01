@@ -4,9 +4,11 @@ import com.crane.bandwebbackend.domain.participant.service.PerformanceRef;
 import com.crane.bandwebbackend.domain.song.service.SongService;
 import com.crane.bandwebbackend.domain.team.dto.TeamDetailResponse;
 import com.crane.bandwebbackend.domain.team.dto.TeamRequests;
+import com.crane.bandwebbackend.domain.team.dto.TeamResponse;
 import com.crane.bandwebbackend.domain.team.dto.TeamResults;
 import com.crane.bandwebbackend.domain.team.service.TeamQueryService;
 import com.crane.bandwebbackend.domain.team.service.TeamService;
+import com.crane.bandwebbackend.global.response.MutationResult;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -68,7 +70,7 @@ public class TeamController {
 
     // API-155
     @PutMapping("/default")
-    public TeamResults.Result setDefault(
+    public TeamResponse setDefault(
             @PathVariable Long clubId,
             @PathVariable Long performanceId,
             @AuthenticationPrincipal(expression = "userId()") Long userId,
@@ -88,7 +90,7 @@ public class TeamController {
 
     // API-064
     @PatchMapping("/{teamId}")
-    public TeamResults.Result rename(
+    public TeamResponse rename(
             @PathVariable Long clubId,
             @PathVariable Long performanceId,
             @PathVariable Long teamId,
@@ -100,7 +102,7 @@ public class TeamController {
     // API-065
     @PostMapping("/{teamId}/members")
     @ResponseStatus(HttpStatus.CREATED)
-    public TeamResults.Result addMember(
+    public MutationResult<TeamResponse> addMember(
             @PathVariable Long clubId,
             @PathVariable Long performanceId,
             @PathVariable Long teamId,
@@ -111,7 +113,7 @@ public class TeamController {
 
     // API-066
     @PatchMapping("/{teamId}/members/{teamMemberId}")
-    public TeamResults.Result changeMemberPart(
+    public MutationResult<TeamResponse> changeMemberPart(
             @PathVariable Long clubId,
             @PathVariable Long performanceId,
             @PathVariable Long teamId,
@@ -123,7 +125,7 @@ public class TeamController {
 
     // API-067. version·removeSessions·reason은 본문으로
     @DeleteMapping("/{teamId}/members/{teamMemberId}")
-    public TeamResults.Result removeMember(
+    public MutationResult<TeamResponse> removeMember(
             @PathVariable Long clubId,
             @PathVariable Long performanceId,
             @PathVariable Long teamId,
@@ -135,7 +137,7 @@ public class TeamController {
 
     // API-068
     @PutMapping("/{teamId}/leader")
-    public TeamResults.Result changeLeader(
+    public TeamResponse changeLeader(
             @PathVariable Long clubId,
             @PathVariable Long performanceId,
             @PathVariable Long teamId,
@@ -146,7 +148,7 @@ public class TeamController {
 
     // API-069
     @PostMapping("/{teamId}/submit")
-    public TeamResults.Result submit(
+    public MutationResult<TeamResponse> submit(
             @PathVariable Long clubId,
             @PathVariable Long performanceId,
             @PathVariable Long teamId,
@@ -157,7 +159,7 @@ public class TeamController {
 
     // API-070
     @PostMapping("/{teamId}/unsubmit")
-    public TeamResults.Result unsubmit(
+    public MutationResult<TeamResponse> unsubmit(
             @PathVariable Long clubId,
             @PathVariable Long performanceId,
             @PathVariable Long teamId,
@@ -168,7 +170,7 @@ public class TeamController {
 
     // API-071
     @PostMapping("/{teamId}/approve")
-    public TeamResults.Result approve(
+    public MutationResult<TeamResponse> approve(
             @PathVariable Long clubId,
             @PathVariable Long performanceId,
             @PathVariable Long teamId,
@@ -179,7 +181,7 @@ public class TeamController {
 
     // API-072
     @PostMapping("/{teamId}/reject")
-    public TeamResults.Result reject(
+    public MutationResult<TeamResponse> reject(
             @PathVariable Long clubId,
             @PathVariable Long performanceId,
             @PathVariable Long teamId,
@@ -190,7 +192,7 @@ public class TeamController {
 
     // API-073
     @PostMapping("/{teamId}/withdraw")
-    public TeamResults.Result withdraw(
+    public MutationResult<TeamResponse> withdraw(
             @PathVariable Long clubId,
             @PathVariable Long performanceId,
             @PathVariable Long teamId,
@@ -201,7 +203,7 @@ public class TeamController {
 
     // API-074
     @PostMapping("/{teamId}/reopen")
-    public TeamResults.Result reopen(
+    public MutationResult<TeamResponse> reopen(
             @PathVariable Long clubId,
             @PathVariable Long performanceId,
             @PathVariable Long teamId,
