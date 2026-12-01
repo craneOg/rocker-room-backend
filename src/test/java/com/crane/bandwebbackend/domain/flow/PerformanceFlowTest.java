@@ -377,10 +377,14 @@ class PerformanceFlowTest {
         send(common().param("teamIds", teamId), MEMBER, null)
                 .andExpect(jsonPath("$.data.participants").doesNotExist());
 
-        // #30 기간 상한: 100·103은 31일, 102(임원 조회)는 기존 400일 유지
+        // #30 기간 상한: 103은 31일, 102(임원 조회)는 기존 400일 유지, 100은 상한 없음(#102)
         String from = "2026-12-01T00:00:00+09:00";
         String over31 = "2027-01-02T00:00:00+09:00";
         send(get(BASE + "/availability/me").param("from", from).param("to", over31), MEMBER, null)
+                .andExpect(status().isOk());
+        // API-101 저장은 31일 초과면 여전히 400
+        send(put(BASE + "/availability/me"), MEMBER, """
+                        {"from":"2026-12-01T00:00:00+09:00","to":"2027-01-02T00:00:00+09:00","slots":[]}""")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.details[0].reason").value("INVALID_RANGE"));
         send(
