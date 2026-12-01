@@ -129,6 +129,16 @@ public class PerformanceMemberService {
                 .findByPerformance_IdAndMembership_Id(performanceId, target.getId())
                 .orElse(null);
         if (existing != null) {
+            // API-056: 관리자 지정은 APPROVED를 그대로 두고, APPLIED는 APPROVED/ADMIN으로 전환한다.
+            if (source == PerformanceMemberSource.ADMIN) {
+                if (existing.getStatus() == PerformanceMemberStatus.APPLIED) {
+                    existing.approveByAdmin(now);
+                    repository.flush();
+                }
+                if (existing.isActiveParticipant()) {
+                    return existing;
+                }
+            }
             if (existing.getStatus() != PerformanceMemberStatus.REJECTED
                     && existing.getStatus() != PerformanceMemberStatus.WITHDRAWN) {
                 throw new BusinessException(ErrorCode.DUPLICATE, "ALREADY_APPLIED", "이미 유효한 공연 참여 기록이 있습니다.");

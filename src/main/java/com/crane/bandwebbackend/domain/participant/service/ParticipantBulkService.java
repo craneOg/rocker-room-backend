@@ -3,6 +3,8 @@ package com.crane.bandwebbackend.domain.participant.service;
 import com.crane.bandwebbackend.domain.membership.service.MembershipService;
 import com.crane.bandwebbackend.domain.participant.entity.PerformanceMember;
 import com.crane.bandwebbackend.domain.participant.entity.PerformanceMemberSource;
+import com.crane.bandwebbackend.domain.participant.entity.PerformanceMemberStatus;
+import com.crane.bandwebbackend.domain.performance.service.PerformanceService;
 import com.crane.bandwebbackend.global.audit.AuditRecorder;
 import com.crane.bandwebbackend.global.error.BusinessException;
 import com.crane.bandwebbackend.global.error.ErrorCode;
@@ -22,6 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class ParticipantBulkService {
     private final MembershipService memberships;
     private final PerformanceMemberService performanceMembers;
+    private final PerformanceService performances;
+    private final ParticipationLookup lookup;
     private final EntityManager entityManager;
     private final AuditRecorder auditRecorder;
 
@@ -44,20 +48,31 @@ public class ParticipantBulkService {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "membershipIds에 중복 값이 있습니다.");
         }
         // 모든 대상자를 같은 트랜잭션에서 추가해 하나라도 실패하면 전체를 롤백한다.
+        // 공연 행을 먼저 잠가 기존 참여 상태 조회와 전환을 직렬화한다.
+        performances.requireLocked(clubId, performanceId);
         List<PerformanceMember> result = new ArrayList<>();
         for (Long id : ids) {
+            PerformanceMemberStatus before = lookup.status(performanceId, id).orElse(null);
             // 한 명이라도 실패하면 @Transactional 전체가 롤백된다.
             PerformanceMember member =
                     performanceMembers.register(clubId, performanceId, actorUserId, PerformanceMemberSource.ADMIN, id);
             result.add(member);
+            // 이미 APPROVED인 대상은 변경이 없으므로 감사 로그를 남기지 않는다.
+            if (before == PerformanceMemberStatus.APPROVED) {
+                continue;
+            }
             auditRecorder.record(
                     clubId,
                     actorUserId,
-                    "PERFORMANCE_MEMBER_ADDED",
+                    before == PerformanceMemberStatus.APPLIED
+                            ? "PERFORMANCE_MEMBER_APPROVED"
+                            : "PERFORMANCE_MEMBER_ADDED",
                     "PERFORMANCE_MEMBER",
                     member.getId(),
                     reason,
-                    Map.of("membershipId", id));
+                    before == PerformanceMemberStatus.APPLIED
+                            ? Map.of("from", "APPLIED", "to", "APPROVED", "membershipId", id)
+                            : Map.of("membershipId", id));
         }
         return result;
     }

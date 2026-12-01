@@ -157,6 +157,12 @@ public class PerformanceMember extends BaseTimeEntity {
         }
     }
 
+    // API-056: 희망자(APPLIED)를 임원이 지정하면 APPROVED/ADMIN으로 전환
+    public void approveByAdmin(LocalDateTime now) {
+        transitionTo(PerformanceMemberStatus.APPROVED, now);
+        this.source = PerformanceMemberSource.ADMIN;
+    }
+
     // 팀 반려 연쇄(T-04): 그 팀 신청으로만 들어온 희망자
     public void reject() {
         if (status == PerformanceMemberStatus.APPLIED) {

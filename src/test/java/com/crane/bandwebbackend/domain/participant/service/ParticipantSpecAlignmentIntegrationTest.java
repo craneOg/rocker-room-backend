@@ -43,6 +43,9 @@ class ParticipantSpecAlignmentIntegrationTest {
     private PerformanceMemberService members;
 
     @Autowired
+    private ParticipantBulkService adminAdd;
+
+    @Autowired
     private ObjectMapper mapper;
 
     @Autowired
@@ -158,5 +161,40 @@ class ParticipantSpecAlignmentIntegrationTest {
 
     private String version() {
         return jdbc.queryForObject("SELECT CAST(version AS CHAR) FROM performance WHERE id=1", String.class);
+    }
+
+    private void newMembership5() {
+        jdbc.update("INSERT INTO users (id, name, handle) VALUES (5, '부원C', 'member_d')");
+        jdbc.update("INSERT INTO membership (id, club_id, user_id, role, status, join_source)"
+                + " VALUES (5, 1, 5, 'MEMBER', 'ACTIVE', 'JOIN_CODE')");
+    }
+
+    @Test
+    @DisplayName("API-056 APPROVED·APPLIED·신규 혼합 지정은 200이며 APPROVED는 그대로, APPLIED는 APPROVED/ADMIN으로 전환한다")
+    void adminAddMixedTargets() {
+        newMembership5();
+        var result = adminAdd.add(1L, 1L, 1L, List.of("2", "3", "5"), null);
+        assertThat(result).hasSize(3);
+        assertThat(jdbc.queryForMap("SELECT status, source FROM performance_member WHERE membership_id=2"))
+                .containsEntry("status", "APPROVED")
+                .containsEntry("source", "APPLICATION");
+        assertThat(jdbc.queryForMap("SELECT status, source FROM performance_member WHERE membership_id=3"))
+                .containsEntry("status", "APPROVED")
+                .containsEntry("source", "ADMIN");
+        assertThat(jdbc.queryForMap("SELECT status, source FROM performance_member WHERE membership_id=5"))
+                .containsEntry("status", "APPROVED")
+                .containsEntry("source", "ADMIN");
+    }
+
+    @Test
+    @DisplayName("API-056 지정할 수 없는 대상이 하나라도 있으면 APPLIED 전환도 포함해 전체 거절한다")
+    void adminAddRejectsAllWhenOneInvalid() {
+        newMembership5();
+        assertThatThrownBy(() -> adminAdd.add(1L, 1L, 1L, List.of("3", "5", "4"), null))
+                .isInstanceOf(BusinessException.class);
+        assertThat(jdbc.queryForObject("SELECT status FROM performance_member WHERE membership_id=3", String.class))
+                .isEqualTo("APPLIED");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM performance_member WHERE membership_id=5", Integer.class))
+                .isZero();
     }
 }
