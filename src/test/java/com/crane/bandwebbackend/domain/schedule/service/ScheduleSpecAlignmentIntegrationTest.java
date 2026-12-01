@@ -1,8 +1,11 @@
 package com.crane.bandwebbackend.domain.schedule.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.crane.bandwebbackend.TestcontainersConfiguration;
+import com.crane.bandwebbackend.global.error.BusinessException;
+import com.crane.bandwebbackend.global.error.ErrorCode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.DisplayName;
@@ -74,5 +77,27 @@ class ScheduleSpecAlignmentIntegrationTest {
         assertThat(json.at("/from/location").asText()).isEqualTo("null");
         assertThat(json.at("/to/location").asText()).isEqualTo("합주실");
         assertThat(json.at("/to").size()).isEqualTo(1);
+    }
+
+    private void insertSchedule(long id, String status) {
+        jdbc.update(
+                "INSERT INTO practice_schedule (id,performance_id,title,status,start_at,end_at,for_all_participants,"
+                        + "created_by_user_id) VALUES (?,1,'팀합주',?,'2099-01-02 00:00:00','2099-01-02 01:00:00',FALSE,1)",
+                id,
+                status);
+    }
+
+    @Test
+    @DisplayName("API-113 참석 대상이 아닌 부원은 확정·취소 일정에서 빈 목록, 임시 일정에서는 404")
+    void conflictsForNonAttendeeMember() {
+        insertSchedule(51, "CONFIRMED");
+        insertSchedule(52, "CANCELED");
+        insertSchedule(53, "TENTATIVE");
+        assertThat(edits.warningsFor(1L, 1L, 51L, 2L)).isEmpty();
+        assertThat(edits.warningsFor(1L, 1L, 52L, 2L)).isEmpty();
+        assertThatThrownBy(() -> edits.warningsFor(1L, 1L, 53L, 2L))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.NOT_FOUND));
     }
 }
