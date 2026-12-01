@@ -43,7 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class AvailabilityService {
 
     private static final Duration SLOT = Duration.ofMinutes(30);
-    // 100·101·103 한 요청 기간 상한(#30). 31일 × 48칸 = 1488칸이라 슬롯 상한 2000 안에 들어감
+    // 101·103 한 요청 기간 상한(#30). 31일 × 48칸 = 1488칸이라 슬롯 상한 2000 안에 들어감
     private static final Duration MAX_RANGE = Duration.ofDays(31);
     // API-102 임원 조회는 #30 합의 대상이 아니라 기존 상한 유지
     private static final Duration ADMIN_MAX_RANGE = Duration.ofDays(400);
@@ -60,7 +60,8 @@ public class AvailabilityService {
         if (pm == null) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "공연 참여자만 조회할 수 있습니다.");
         }
-        return read(pm.getId(), from, to, MAX_RANGE);
+        // 명세상 API-100에는 기간 상한 없음(#102)
+        return read(pm.getId(), from, to, null);
     }
 
     // API-102 임원의 원본 조회. 대리 쓰기 API는 없음
@@ -297,7 +298,8 @@ public class AvailabilityService {
         }
         requireAligned(from);
         requireAligned(to);
-        if (!from.isBefore(to) || Duration.between(from, to).compareTo(maxRange) > 0) {
+        if (!from.isBefore(to)
+                || (maxRange != null && Duration.between(from, to).compareTo(maxRange) > 0)) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "INVALID_RANGE", "기간이 올바르지 않습니다.");
         }
     }
