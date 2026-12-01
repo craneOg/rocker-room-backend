@@ -151,6 +151,11 @@ public class TeamLeaderSuccession {
                 .createNativeQuery("DELETE FROM team_member WHERE team_id = :id")
                 .setParameter("id", teamId)
                 .executeUpdate();
+        // #111: 과거 승계 안내(fk_succession_notice_team)가 남은 팀도 삭제할 수 있도록 안내를 먼저 지운다.
+        entityManager
+                .createNativeQuery("DELETE FROM succession_notice WHERE team_id = :id")
+                .setParameter("id", teamId)
+                .executeUpdate();
         entityManager
                 .createNativeQuery("DELETE FROM team WHERE id = :id")
                 .setParameter("id", teamId)
