@@ -139,8 +139,8 @@ public class EvaluationService {
                 .filter(s -> !access.isGuest()
                         || (me != null && snap.targets(s, false).contains(me)))
                 .filter(s -> teamId == null
-                        || s.getCandidateTeam() == null
-                        || s.getCandidateTeam().getId().equals(teamId))
+                        || (s.getCandidateTeam() != null
+                                && s.getCandidateTeam().getId().equals(teamId)))
                 .toList();
         Set<Long> columnIds = teamId == null ? snap.members().keySet() : snap.teamMemberIds(teamId);
         List<PerformanceMember> columns = snap.members().values().stream()
@@ -154,12 +154,13 @@ public class EvaluationService {
         boolean voteNames = access.isAdmin() || (participant && policy.isVoteResultPublic());
         boolean tabNames = tab == EvaluationType.PLAYABILITY ? playNames : voteNames;
 
-        List<EvaluationRows.Playability> plays = new ArrayList<>();
-        List<EvaluationRows.Vote> votes = new ArrayList<>();
+        Map<Long, List<EvaluationRows.Playability>> plays = new HashMap<>();
+        Map<Long, List<EvaluationRows.Vote>> votes = new HashMap<>();
         List<EvaluationRows.Member> nonResponders = new ArrayList<>();
         Set<Long> answered = new HashSet<>();
-        boolean playOpen = policy.getPlayabilityState() == FeatureState.OPEN;
-        boolean voteOpen = policy.getVoteState() == FeatureState.OPEN;
+        // 열린 기능만, 그리고 선택한 탭의 응답만 응답률에 포함(닫혀 있으면 answered=0)
+        boolean tabOpen = (tab == EvaluationType.PLAYABILITY ? policy.getPlayabilityState() : policy.getVoteState())
+                == FeatureState.OPEN;
         Map<Long, Integer> unresponded = new HashMap<>();
 
         for (Song song : songs) {
@@ -171,18 +172,20 @@ public class EvaluationService {
             List<SongVote> songVotes = snap.validVotes(song).stream()
                     .filter(v -> columnSet.contains(v.getPerformanceMember().getId()))
                     .toList();
-            songPlays.stream()
-                    .filter(p -> playNames || p.getPerformanceMember().getId().equals(me))
-                    .forEach(p -> plays.add(EvaluationRows.Playability.of(p, access.isAdmin(), null)));
-            songVotes.stream()
-                    .filter(v -> voteNames || v.getPerformanceMember().getId().equals(me))
-                    .forEach(v -> votes.add(EvaluationRows.Vote.of(v, null)));
-            if (playOpen) {
-                songPlays.forEach(p -> answered.add(p.getPerformanceMember().getId()));
-            }
-            if (voteOpen) {
-                songVotes.forEach(v -> answered.add(v.getPerformanceMember().getId()));
-            }
+            plays.put(
+                    song.getId(),
+                    songPlays.stream()
+                            .filter(p -> playNames
+                                    || p.getPerformanceMember().getId().equals(me))
+                            .map(p -> EvaluationRows.Playability.of(p, access.isAdmin(), null))
+                            .toList());
+            votes.put(
+                    song.getId(),
+                    songVotes.stream()
+                            .filter(v -> voteNames
+                                    || v.getPerformanceMember().getId().equals(me))
+                            .map(v -> EvaluationRows.Vote.of(v, null))
+                            .toList());
             Set<Long> tabTargets = tab == EvaluationType.PLAYABILITY ? playTargets : voteTargets;
             Set<Long> tabAnswered = (tab == EvaluationType.PLAYABILITY
                             ? songPlays.stream()
@@ -190,6 +193,9 @@ public class EvaluationService {
                             : songVotes.stream()
                                     .map(v -> v.getPerformanceMember().getId()))
                     .collect(Collectors.toSet());
+            if (tabOpen) {
+                answered.addAll(tabAnswered);
+            }
             columns.stream()
                     .map(PerformanceMember::getId)
                     .filter(id -> tabTargets.contains(id) && !tabAnswered.contains(id))
@@ -210,13 +216,15 @@ public class EvaluationService {
                 .type(tab)
                 .songs(songs.stream()
                         .map(s -> EvaluationMatrixResponse.SongColumn.builder()
-                                .id(s.getId())
+                                .songId(s.getId())
                                 .title(s.getTitle())
                                 .artist(s.getArtist())
                                 .candidateTeamId(
                                         s.getCandidateTeam() == null
                                                 ? null
                                                 : s.getCandidateTeam().getId())
+                                .playability(plays.get(s.getId()))
+                                .votes(votes.get(s.getId()))
                                 .build())
                         .toList())
                 .members(
@@ -225,17 +233,12 @@ public class EvaluationService {
                                         .map(EvaluationRows.Member::of)
                                         .toList()
                                 : null)
-                .playability(plays)
-                .votes(votes)
-                .responseRate(
-                        playOpen || voteOpen
-                                ? EvaluationMatrixResponse.ResponseRate.builder()
-                                        .total(columns.size())
-                                        .answered((int) columns.stream()
-                                                .filter(pm -> answered.contains(pm.getId()))
-                                                .count())
-                                        .build()
-                                : null)
+                .responseRate(EvaluationMatrixResponse.ResponseRate.builder()
+                        .total(columns.size())
+                        .answered((int) columns.stream()
+                                .filter(pm -> answered.contains(pm.getId()))
+                                .count())
+                        .build())
                 .nonResponders(tabNames ? nonResponders : null)
                 .build();
     }
