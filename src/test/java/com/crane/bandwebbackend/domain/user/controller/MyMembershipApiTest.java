@@ -187,20 +187,23 @@ class MyMembershipApiTest {
     }
 
     @Test
-    @DisplayName("API 10: 만료된 초대(invited_at+1개월)는 배지 건수·목록·전체 건수에서 모두 빠진다")
-    void expiredInvitationExcluded() throws Exception {
+    @DisplayName("API 10: 만료된 초대도 목록·전체 건수에 invitationExpiresAt과 함께 포함되고 배지 건수에서만 빠진다")
+    void expiredInvitationInListNotInBadge() throws Exception {
         long valid = member(club("A", "ACTIVE"), me, "INVITED", null);
         long expired = member(club("B", "ACTIVE"), me, "INVITED", null);
         jdbc.update(
                 "UPDATE membership SET invited_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 40 DAY) WHERE id = ?", expired);
 
+        // 정렬: last_viewed_at 같으면 id 내림차순이라 나중에 만든 expired가 먼저
         mockMvc.perform(get(URL).cookie(access(me)))
-                .andExpect(jsonPath("$.data.items", hasSize(1)))
-                .andExpect(jsonPath("$.data.items[0].id").value(String.valueOf(valid)))
-                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.items", hasSize(2)))
+                .andExpect(jsonPath("$.data.items[0].id").value(String.valueOf(expired)))
+                .andExpect(jsonPath("$.data.items[0].invitationExpiresAt").isNotEmpty())
+                .andExpect(jsonPath("$.data.items[1].id").value(String.valueOf(valid)))
+                .andExpect(jsonPath("$.data.totalElements").value(2))
                 .andExpect(jsonPath("$.data.invitedCount").value(1));
         mockMvc.perform(get(URL).param("status", "INVITED").cookie(access(me)))
-                .andExpect(jsonPath("$.data.items", hasSize(1)));
+                .andExpect(jsonPath("$.data.items", hasSize(2)));
     }
 
     @Test
