@@ -16,10 +16,13 @@ import com.crane.bandwebbackend.domain.schedule.repository.PracticeScheduleRepos
 import com.crane.bandwebbackend.domain.schedule.repository.PracticeScheduleSongRepository;
 import com.crane.bandwebbackend.domain.schedule.repository.PracticeScheduleTeamRepository;
 import com.crane.bandwebbackend.domain.song.entity.Song;
+import com.crane.bandwebbackend.domain.song.entity.SongStatus;
 import com.crane.bandwebbackend.domain.team.entity.Team;
+import com.crane.bandwebbackend.domain.team.entity.TeamStatus;
 import com.crane.bandwebbackend.global.audit.AuditRecorder;
 import com.crane.bandwebbackend.global.error.BusinessException;
 import com.crane.bandwebbackend.global.error.ErrorCode;
+import com.crane.bandwebbackend.global.error.ErrorDetail;
 import com.crane.bandwebbackend.global.response.ApiIds;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -132,6 +135,11 @@ public class ScheduleEditService {
         } catch (IllegalArgumentException exception) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, exception.getMessage());
         }
+        // E-03: 새로 추가하는 팀·곡 연결만 상태를 검사한다(기존 연결은 허용).
+        requireLinkable(
+                scheduleId,
+                body.has("teamIds") ? ids(body.get("teamIds"), "teamIds") : List.of(),
+                body.has("songIds") ? ids(body.get("songIds"), "songIds") : List.of());
         // teamIds가 명시된 경우에만 기존 팀 연결을 요청 값으로 완전히 교체한다.
         if (body.has("teamIds")) {
             List<Long> ids = ids(body.get("teamIds"), "teamIds");
@@ -185,6 +193,57 @@ public class ScheduleEditService {
                 null,
                 Map.of("version", version, "from", from, "to", to));
         return new EditResult(schedule, warnings);
+    }
+
+    /** E-03: 연결 팀은 APPROVED, 연결 곡은 PROPOSED·CONFIRMED여야 한다. scheduleId가 있으면 기존 연결은 제외한다. */
+    @Transactional(readOnly = true)
+    public void requireLinkable(Long scheduleId, List<Long> teamIds, List<Long> songIds) {
+        List<ErrorDetail> details = new ArrayList<>();
+        if (!unlinkableTeamIds(scheduleId, teamIds).isEmpty()) {
+            details.add(ErrorDetail.of("teamIds", "TEAM_NOT_APPROVED"));
+        }
+        if (!unlinkableSongIds(scheduleId, songIds).isEmpty()) {
+            details.add(ErrorDetail.of("songIds", "SONG_NOT_LINKABLE"));
+        }
+        if (!details.isEmpty()) {
+            throw new BusinessException(ErrorCode.RULE_VIOLATION, "연결할 수 없는 팀 또는 곡이 있습니다.", details);
+        }
+    }
+
+    /** 새로 연결하는 팀 중 APPROVED가 아닌 팀 ID. 없는 팀은 기존 404 검사에 맡긴다. */
+    public List<Long> unlinkableTeamIds(Long scheduleId, List<Long> teamIds) {
+        Set<Long> existing = new HashSet<>();
+        if (scheduleId != null) {
+            teamLinks
+                    .findByPracticeSchedule_Id(scheduleId)
+                    .forEach(link -> existing.add(link.getTeam().getId()));
+        }
+        return teamIds.stream()
+                .filter(id -> !existing.contains(id))
+                .filter(id -> {
+                    Team team = entityManager.find(Team.class, id);
+                    return team != null && team.getStatus() != TeamStatus.APPROVED;
+                })
+                .toList();
+    }
+
+    /** 새로 연결하는 곡 중 PROPOSED·CONFIRMED가 아닌 곡 ID. 없는 곡은 기존 404 검사에 맡긴다. */
+    public List<Long> unlinkableSongIds(Long scheduleId, List<Long> songIds) {
+        Set<Long> existing = new HashSet<>();
+        if (scheduleId != null) {
+            songLinks
+                    .findByPracticeSchedule_Id(scheduleId)
+                    .forEach(link -> existing.add(link.getSong().getId()));
+        }
+        return songIds.stream()
+                .filter(id -> !existing.contains(id))
+                .filter(id -> {
+                    Song song = entityManager.find(Song.class, id);
+                    return song != null
+                            && song.getStatus() != SongStatus.PROPOSED
+                            && song.getStatus() != SongStatus.CONFIRMED;
+                })
+                .toList();
     }
 
     @Getter

@@ -90,6 +90,8 @@ public class ScheduleCreateService {
                     return song;
                 })
                 .toList();
+        // E-03: 생성은 모든 연결의 상태를 검사한다.
+        warnings.requireLinkable(null, teamIds, songIds);
         // 제목이 없으면 공연일·대표 팀·일정 유형으로 사람이 읽을 수 있는 제목을 만든다.
         String title = ScheduleTitles.resolve(
                 request.getTitle(),

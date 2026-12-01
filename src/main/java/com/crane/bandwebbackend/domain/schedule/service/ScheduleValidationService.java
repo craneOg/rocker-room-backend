@@ -199,6 +199,13 @@ public class ScheduleValidationService {
         if (status == ScheduleStatus.CONFIRMED && memberIds.isEmpty()) {
             hardErrors.add(Map.of("type", "SCHEDULE_TARGET_EMPTY", "message", "참석 대상이 없습니다."));
         }
+        // E-03: 새로 연결하는 팀·곡 중 연결할 수 없는 대상을 hardErrors에 담는다(수정은 기존 연결 제외).
+        warnings.unlinkableTeamIds(excludeScheduleId, teamIds)
+                .forEach(id -> hardErrors.add(
+                        Map.of("type", "TEAM_NOT_APPROVED", "teamId", id.toString(), "message", "승인된 팀만 연결할 수 있습니다.")));
+        warnings.unlinkableSongIds(excludeScheduleId, songIds)
+                .forEach(id -> hardErrors.add(Map.of(
+                        "type", "SONG_NOT_LINKABLE", "songId", id.toString(), "message", "제안·선정된 곡만 연결할 수 있습니다.")));
         // 실제 저장 없이 후보 시간과 참석자 기준의 충돌 경고를 계산한다.
         List<Object> warningItems = new ArrayList<>(
                 warnings.warningsForCandidate(clubId, performanceId, excludeScheduleId, start, end, memberIds));
