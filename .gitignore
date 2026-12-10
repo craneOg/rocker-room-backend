@@ -37,3 +37,6 @@ out/
 .vscode/
 
 /tmp/
+# hyeseongkit (커밋하지 않음 — D20/F2)
+.hyeseongkit/
+HYESEONGKIT.md
