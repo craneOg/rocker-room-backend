@@ -619,12 +619,18 @@ class AccountWithdrawalApiTest {
     }
 
     @Test
-    @DisplayName("API 009: 연결 끊기가 실패해도 탈퇴는 커밋되고 200이다")
-    void withdrawSucceedsWhenUnlinkFails() throws Exception {
+    @DisplayName("API 009: 연결 끊기가 실패하면 502를 반환하고 탈퇴를 커밋하지 않는다")
+    void withdrawFailsWith502WhenUnlinkFails() throws Exception {
         jdbc.update("INSERT INTO auth_identity (user_id, provider, provider_uid) VALUES (2, 'KAKAO', 'kakao-2')");
         doThrow(new KakaoOAuthException("카카오 연결 끊기 실패: X")).when(kakao).unlink("kakao-2");
-        confirm(2, "").andExpect(status().isOk());
-        assertThat(value("SELECT status FROM users WHERE id = 2")).isEqualTo("WITHDRAWN");
+        confirm(2, "")
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.error.code").doesNotExist())
+                .andExpect(jsonPath("$.error.message").isNotEmpty())
+                .andExpect(jsonPath("$.error.requestId").isNotEmpty());
+        assertThat(value("SELECT status FROM users WHERE id = 2")).isEqualTo("ACTIVE");
+        assertThat(count("SELECT COUNT(*) FROM user_withdrawal_archive WHERE user_id = 2"))
+                .isZero();
     }
 
     @Test
