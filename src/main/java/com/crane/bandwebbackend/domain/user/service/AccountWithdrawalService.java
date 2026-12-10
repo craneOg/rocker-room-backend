@@ -107,10 +107,7 @@ public class AccountWithdrawalService {
                     List.of(ErrorDetail.of(null, "WITHDRAWAL_CONFIRMATION_REQUIRED")),
                     preview.getWarnings());
         }
-        AccountWithdrawalResponse response = executeWithRetry(userId, parsed);
-        // U-07: 커밋 뒤 카카오 연결 끊기. 실패해도 탈퇴는 유지된다(내부에서 예외를 삼킨다)
-        kakaoUnlink.unlink(userId);
-        return response;
+        return executeWithRetry(userId, parsed, true);
     }
 
     // 카카오 연결 해제 웹훅: 확인 단계는 통과로 보고 후임은 자동 승계. 카카오 쪽은 이미 끊겼으므로 다시 끊지 않는다
@@ -125,15 +122,16 @@ public class AccountWithdrawalService {
         }
         Parsed parsed = new Parsed();
         parsed.confirmed = true;
-        executeWithRetry(userId, parsed);
+        executeWithRetry(userId, parsed, false);
     }
 
     // 소속 동아리 집합을 먼저 읽고 잠근 뒤 다시 읽어 같은지 본다. 다르면 한 번만 다시 시도한다
-    private AccountWithdrawalResponse executeWithRetry(long userId, Parsed parsed) {
+    private AccountWithdrawalResponse executeWithRetry(long userId, Parsed parsed, boolean unlinkKakao) {
         for (int attempt = 0; ; attempt++) {
             Set<Long> clubIds = readOnly().execute(status -> lockedClubIds(memberships.membershipsOfUser(userId)));
             try {
-                return new TransactionTemplate(transactionManager).execute(status -> execute(userId, parsed, clubIds));
+                return new TransactionTemplate(transactionManager)
+                        .execute(status -> execute(userId, parsed, clubIds, unlinkKakao));
             } catch (ClubSetChanged e) {
                 if (attempt > 0) {
                     throw BusinessException.invalidState("탈퇴 처리 중 소속이 바뀌었습니다. 다시 시도해 주세요.");
@@ -317,7 +315,7 @@ public class AccountWithdrawalService {
         return clubIds;
     }
 
-    private AccountWithdrawalResponse execute(long userId, Parsed parsed, Set<Long> clubIds) {
+    private AccountWithdrawalResponse execute(long userId, Parsed parsed, Set<Long> clubIds, boolean unlinkKakao) {
         User user = userRepository.findByIdForUpdate(userId).orElseThrow(AccountWithdrawalService::unauthenticated);
         if (user.getStatus() == UserStatus.WITHDRAWN) {
             throw unauthenticated();
@@ -381,8 +379,11 @@ public class AccountWithdrawalService {
                 parsed.reason,
                 Map.of("before", Map.of("status", "ACTIVE"), "after", Map.of("status", "WITHDRAWN")));
         userRepository.flush();
-        // U-07 카카오 연결 끊기는 커밋 뒤 withdraw()에서 호출한다(실패해도 롤백하지 않음)
         Map<Long, Long> newLeaders = new TreeMap<>(queries.newLeaders(teamClubs.keySet(), userId));
+        if (unlinkKakao) {
+            // U-07: 탈퇴 확정 직전에 카카오 연결 끊기 호출. 실패 시 예외로 트랜잭션을 롤백한다
+            kakaoUnlink.unlink(userId);
+        }
         return new AccountWithdrawalResponse(
                 KstTime.toKst(now),
                 KstTime.toKst(now.plus(AccountRestorationService.RESTORABLE_PERIOD)),

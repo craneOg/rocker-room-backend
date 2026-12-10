@@ -6,6 +6,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withBadRequest;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
@@ -131,5 +132,20 @@ class KakaoOAuthClientTest {
         assertThatThrownBy(() -> client("s").unlink("123"))
                 .isInstanceOf(KakaoOAuthException.class)
                 .hasMessageNotContaining("leak-me");
+
+        server.reset();
+        server.expect(requestTo(KakaoOAuthClient.UNLINK_URL))
+                .andRespond(withBadRequest()
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"code\":-101,\"msg\":\"already unlinked\"}"));
+        client("s").unlink("123");
+        server.verify();
+
+        server.reset();
+        server.expect(requestTo(KakaoOAuthClient.UNLINK_URL))
+                .andRespond(withBadRequest()
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"code\":-1,\"msg\":\"bad request\"}"));
+        assertThatThrownBy(() -> client("s").unlink("123")).isInstanceOf(KakaoOAuthException.class);
     }
 }

@@ -4,6 +4,8 @@ import com.crane.bandwebbackend.domain.auth.config.AuthLoginProperties;
 import com.crane.bandwebbackend.domain.auth.dto.KakaoProfile;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -13,6 +15,7 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 // 카카오 인가 코드 → 토큰 → 프로필. 타임아웃은 spring.http.client.*, 재시도는 하지 않는다
 @Component
@@ -22,6 +25,8 @@ public class KakaoOAuthClient {
     static final String TOKEN_URL = "https://kauth.kakao.com/oauth/token";
     static final String PROFILE_URL = "https://kapi.kakao.com/v2/user/me";
     static final String UNLINK_URL = "https://kapi.kakao.com/v1/user/unlink";
+    private static final int ALREADY_UNLINKED_CODE = -101;
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     private final RestClient restClient;
     private final AuthLoginProperties properties;
@@ -54,8 +59,23 @@ public class KakaoOAuthClient {
                     .body(form)
                     .retrieve()
                     .toBodilessEntity();
+        } catch (RestClientResponseException e) {
+            if (e.getStatusCode().value() == 400
+                    && isAlreadyUnlinked(e.getResponseBodyAsString())) {
+                return;
+            }
+            throw new KakaoOAuthException("카카오 연결 끊기 실패: " + e.getClass().getSimpleName());
         } catch (RestClientException e) {
             throw new KakaoOAuthException("카카오 연결 끊기 실패: " + e.getClass().getSimpleName());
+        }
+    }
+
+    private boolean isAlreadyUnlinked(String responseBody) {
+        try {
+            JsonNode code = OBJECT_MAPPER.readTree(responseBody).get("code");
+            return code != null && code.asInt() == ALREADY_UNLINKED_CODE;
+        } catch (Exception ignored) {
+            return false;
         }
     }
 

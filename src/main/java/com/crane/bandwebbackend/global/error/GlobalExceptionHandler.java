@@ -112,6 +112,13 @@ public class GlobalExceptionHandler {
         };
     }
 
+    // 외부 연동 실패: code·details 없이 message·requestId만 502로 내린다
+    @ExceptionHandler(ExternalGatewayException.class)
+    public ResponseEntity<ErrorResponse> handle(ExternalGatewayException e) {
+        log.warn("외부 연동 실패: {}", e.getMessage());
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(ErrorResponse.withoutCode(e.getMessage()));
+    }
+
     // 없는 경로. 안 잡으면 아래 catch-all이 500으로 바꾼다
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ErrorResponse> handle(NoResourceFoundException e) {
