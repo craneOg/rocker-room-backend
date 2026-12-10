@@ -194,6 +194,7 @@ public class TeamService {
                             .profileImageUrl(ms.getUser()
                                     .profileImageUrlFor(access.getMembership().getUser()))
                             .isLeader(team.isLeader(pm.getId()))
+                            .isCreator(team.isCreator(ms.getUser().getId()))
                             .partId(part == null ? null : part.getId())
                             .partName(part == null ? null : part.getName())
                             .participationStatus(pm.getStatus())
@@ -430,6 +431,12 @@ public class TeamService {
         Long pmId = member.getPerformanceMember().getId();
         if (team.isLeader(pmId)) {
             throw new BusinessException(ErrorCode.STATE_CONFLICT, "LEADER_CHANGE_REQUIRED", "팀장을 먼저 교체해 주세요.");
+        }
+        if (!access.isAdmin()
+                && team.isCreator(
+                        member.getPerformanceMember().getMembership().getUser().getId())) {
+            throw new BusinessException(
+                    ErrorCode.STATE_CONFLICT, "CREATOR_NOT_REMOVABLE", "팀 신청서 작성자는 뺄 수 없습니다. 신청서를 삭제하거나 철회해 주세요.");
         }
         List<Long> songIds = new ArrayList<>();
         if (req.isRemoveSessions()) {
