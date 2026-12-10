@@ -30,6 +30,10 @@ public class TeamMemberResponse {
     @Getter(onMethod_ = @JsonProperty("isLeader"))
     private final boolean isLeader;
 
+    // UI-17: 부원 신청 팀(SELF)의 신청서 작성자. 임원이 아니면 뺄 수 없다
+    @Getter(onMethod_ = @JsonProperty("isCreator"))
+    private final boolean isCreator;
+
     @IdString
     private final Long partId;
 

@@ -204,6 +204,11 @@ public class Team extends BaseTimeEntity {
         return leader != null && performanceMemberId != null && leader.getId().equals(performanceMemberId);
     }
 
+    // 부원 신청 팀(SELF)에서만 작성자가 있다(UI-17). ADMIN·FROM_SESSIONS 팀은 항상 false
+    public boolean isCreator(Long userId) {
+        return source == TeamSource.SELF && userId != null && createdBy.getId().equals(userId);
+    }
+
     // 화면이 본 버전과 다르면 409(낙관적 락 대상). 실제 갱신 충돌은 @Version이 한 번 더 막음
     public void verifyVersion(Long expected) {
         if (!Objects.equals(version, expected)) {

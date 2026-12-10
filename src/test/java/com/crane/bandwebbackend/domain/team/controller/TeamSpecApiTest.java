@@ -1,6 +1,7 @@
 package com.crane.bandwebbackend.domain.team.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -146,6 +147,45 @@ class TeamSpecApiTest extends SongApiTestSupport {
                 .isEqualTo(2);
         assertThat(jdbc.queryForObject("SELECT status FROM team WHERE id = ?", String.class, y))
                 .isEqualTo(submitOther ? "SUBMITTED" : "DRAFT");
+    }
+
+    @Test
+    @DisplayName(
+            "UI-17 SELF 팀 작성자는 팀장이 아니어도 임원이 아니면 못 빼고(409 CREATOR_NOT_REMOVABLE) 임원은 뺄 수 있다. 상세 members[].isCreator")
+    void selfTeamCreatorNotRemovableExceptAdmin() throws Exception {
+        long t = createTeamAs(MEMBER_B, "Y팀", false);
+        long creatorTm = jdbc.queryForObject(
+                "SELECT tm.id FROM team_member tm JOIN performance_member pm ON pm.id = tm.performance_member_id"
+                        + " JOIN membership m ON m.id = pm.membership_id WHERE tm.team_id = ? AND m.user_id = ?",
+                Long.class,
+                t,
+                MEMBER_B);
+        send(put(BASE + "/teams/" + t + "/leader"), MEMBER_B, "{" + v("team", t) + ",\"leaderMembershipId\":\"2\"}")
+                .andExpect(status().isOk());
+
+        send(get(BASE + "/teams/" + t), MEMBER, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.members[?(@.isCreator == true && @.isLeader == false)]", hasSize(1)));
+        send(delete(BASE + "/teams/" + t + "/members/" + creatorTm), MEMBER, "{" + v("team", t) + "}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("STATE_CONFLICT"))
+                .andExpect(jsonPath("$.error.details[0].reason").value("CREATOR_NOT_REMOVABLE"));
+        send(delete(BASE + "/teams/" + t + "/members/" + creatorTm), ADMIN, "{" + v("team", t) + "}")
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("UI-17 ADMIN 팀은 만든 임원이 팀원이어도 isCreator=false이고 빼기 제한이 없다")
+    void adminTeamHasNoCreator() throws Exception {
+        participant(100, 3, "APPROVED", "APPLICATION");
+        participant(101, 1, "APPROVED", "APPLICATION");
+        team(100, "1팀", "DRAFT", 100, 101);
+
+        send(get(BASE + "/teams/100"), MEMBER_B, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.members[?(@.isCreator == true)]", hasSize(0)));
+        send(delete(BASE + "/teams/100/members/1101"), MEMBER_B, "{" + v("team", 100) + "}")
+                .andExpect(status().isOk());
     }
 
     private long createTeamAs(long user, String name, boolean submit) throws Exception {
