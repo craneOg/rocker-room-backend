@@ -32,6 +32,7 @@ agent.md — AI 코딩 도구 작업 지침 (백엔드 저장소)
    Testcontainers	Boot 관리
 
 Boot가 관리하는 라이브러리는 build.gradle에 버전을 쓰지 않는다.
+예외: 보안 패치로 Boot 관리 버전을 올릴 때는 사람의 승인을 받고, build.gradle에 이유·이슈 번호·제거 조건을 주석으로 남긴다. Boot 버전이 따라잡으면 지운다.
 
 4. 자주 쓰는 명령
    bash
