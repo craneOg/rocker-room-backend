@@ -3,6 +3,7 @@ package com.crane.bandwebbackend.domain.schedule.service;
 import com.crane.bandwebbackend.domain.club.entity.ClubStatus;
 import com.crane.bandwebbackend.domain.membership.service.MembershipService;
 import com.crane.bandwebbackend.domain.performance.entity.PerformanceStatus;
+import com.crane.bandwebbackend.domain.performance.service.PerformanceService;
 import com.crane.bandwebbackend.domain.schedule.entity.PracticeSchedule;
 import com.crane.bandwebbackend.domain.schedule.entity.ScheduleStatus;
 import com.crane.bandwebbackend.domain.schedule.repository.PracticeScheduleRepository;
@@ -32,11 +33,13 @@ public class ScheduleTransitionService {
     private final EntityManager entityManager;
     private final AuditRecorder auditRecorder;
     private final ScheduleEditService editService;
+    private final PerformanceService performances;
 
     /** 일정 확정한다 */
     @Transactional
     public ConfirmResult confirm(
             Long clubId, Long performanceId, Long scheduleId, Long actorUserId, String version, boolean confirmed) {
+        performances.lock(clubId, performanceId); // 0.4: 상태를 읽기 전에 공연 행을 잠근다
         // 관리자 권한과 일정·동아리·공연 상태를 확인한다.
         membershipService.requireAdmin(clubId, actorUserId);
         PracticeSchedule schedule = repository
@@ -104,6 +107,7 @@ public class ScheduleTransitionService {
             String version,
             ScheduleStatus target,
             String reason) {
+        performances.lock(clubId, performanceId); // 0.4: 상태를 읽기 전에 공연 행을 잠근다
         // 관리자 권한과 일정 버전을 확인한 뒤 허용된 상태 전이만 적용한다.
         membershipService.requireAdmin(clubId, actorUserId);
         PracticeSchedule schedule = repository
