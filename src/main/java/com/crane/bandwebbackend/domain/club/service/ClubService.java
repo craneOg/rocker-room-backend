@@ -22,6 +22,7 @@ import com.crane.bandwebbackend.global.audit.AuditRecorder;
 import com.crane.bandwebbackend.global.error.BusinessException;
 import com.crane.bandwebbackend.global.error.ErrorCode;
 import com.crane.bandwebbackend.global.error.ErrorDetail;
+import com.crane.bandwebbackend.global.error.RateLimitedException;
 import java.security.SecureRandom;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +50,7 @@ public class ClubService {
     private final UserLookupService userLookupService;
     private final MembershipService membershipService;
     private final PartService partService;
+    private final ClubCreateRateLimiter createRateLimiter;
     private final ProfileImageService profileImages;
     private final AuditRecorder auditRecorder;
     private final SecureRandom random = new SecureRandom();
@@ -77,6 +79,11 @@ public class ClubService {
         // C-15: 서비스가 먼저 검사하고 DB 유니크 제약은 동시 요청의 안전망으로만 쓴다
         if (clubRepository.existsByNameKey(ClubDiscoveryService.nameKeyOf(name))) {
             throw nameTaken();
+        }
+        // 검사에 실패한 요청은 세지 않도록 저장 직전에 센다
+        long retryAfterSeconds = createRateLimiter.tryAcquire(String.valueOf(userId));
+        if (retryAfterSeconds > 0) {
+            throw new RateLimitedException(retryAfterSeconds);
         }
         String joinCode = request.isIssueJoinCode() ? newJoinCode() : null;
 

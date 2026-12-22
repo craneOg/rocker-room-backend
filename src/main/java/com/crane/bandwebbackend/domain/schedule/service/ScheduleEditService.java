@@ -554,6 +554,12 @@ public class ScheduleEditService {
         if (node == null || !node.isArray()) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, field + "은 배열이어야 합니다.");
         }
+        if (node.size() > 100) {
+            throw new BusinessException(
+                    ErrorCode.VALIDATION_ERROR,
+                    field + "은 100개 이하여야 합니다.",
+                    List.of(ErrorDetail.of(field, "INVALID_VALUE")));
+        }
         List<Long> result = new ArrayList<>();
         for (JsonNode item : node) {
             result.add(ApiIds.positive(item.asText(), field));

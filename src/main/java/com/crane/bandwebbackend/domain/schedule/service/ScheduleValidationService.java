@@ -14,6 +14,7 @@ import com.crane.bandwebbackend.domain.schedule.repository.PracticeScheduleRepos
 import com.crane.bandwebbackend.domain.team.entity.Team;
 import com.crane.bandwebbackend.global.error.BusinessException;
 import com.crane.bandwebbackend.global.error.ErrorCode;
+import com.crane.bandwebbackend.global.error.ErrorDetail;
 import com.crane.bandwebbackend.global.response.ApiIds;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.EntityManager;
@@ -302,6 +303,12 @@ public class ScheduleValidationService {
     /** 문자열 대상 식별자 목록을 검증해 양의 정수 목록으로 변환한다. */
     private static List<Long> ids(List<String> raw, String field) {
         if (raw == null) return List.of();
+        if (raw.size() > 100) {
+            throw new BusinessException(
+                    ErrorCode.VALIDATION_ERROR,
+                    field + "은 100개 이하여야 합니다.",
+                    List.of(ErrorDetail.of(field, "INVALID_VALUE")));
+        }
         List<Long> result =
                 raw.stream().map(value -> ApiIds.positive(value, field)).toList();
         if (new HashSet<>(result).size() != result.size())
