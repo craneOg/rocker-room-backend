@@ -1,6 +1,7 @@
 package com.crane.bandwebbackend.domain.part.service;
 
 import com.crane.bandwebbackend.domain.club.entity.Club;
+import com.crane.bandwebbackend.domain.club.entity.ClubStatus;
 import com.crane.bandwebbackend.domain.membership.entity.MemberType;
 import com.crane.bandwebbackend.domain.membership.entity.Membership;
 import com.crane.bandwebbackend.domain.membership.entity.MembershipStatus;
@@ -161,10 +162,13 @@ public class PartService {
     /** API-032. 동아리 행을 먼저 잠가 같은 소속의 동시 저장을 직렬화한다. 임원은 모든 소속, 일반 부원은 본인 소속만 저장한다 */
     @Transactional
     public Membership replaceMemberParts(Long clubId, Long membershipId, Long actorUserId, List<String> partIds) {
-        entityLookup.lockActiveClub(clubId);
-        Membership target = membershipService.require(clubId, membershipId);
+        Club club = entityLookup.lockClub(clubId);
+        Membership target = membershipService.requireVisible(clubId, membershipId, actorUserId);
         if (!target.getUser().getId().equals(actorUserId)) {
             membershipService.requireAdmin(clubId, actorUserId);
+        }
+        if (club.getStatus() != ClubStatus.ACTIVE) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "CLUB_INACTIVE", "비활성 동아리에서는 변경할 수 없습니다.");
         }
         if (target.getStatus() != MembershipStatus.ACTIVE
                 && target.getStatus() != MembershipStatus.ON_LEAVE
