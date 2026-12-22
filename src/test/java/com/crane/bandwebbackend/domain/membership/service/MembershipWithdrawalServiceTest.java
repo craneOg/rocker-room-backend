@@ -32,7 +32,7 @@ class MembershipWithdrawalServiceTest {
         User targetUser = mock(User.class);
         when(entityManager.find(Club.class, 1L, LockModeType.PESSIMISTIC_WRITE)).thenReturn(club);
         when(club.getStatus()).thenReturn(ClubStatus.ACTIVE);
-        when(memberships.require(1L, 2L)).thenReturn(target);
+        when(memberships.requireVisible(1L, 2L, 7L)).thenReturn(target);
         when(target.getUser()).thenReturn(targetUser);
         when(targetUser.getId()).thenReturn(3L);
         when(target.getStatus()).thenReturn(MembershipStatus.PENDING);
@@ -56,7 +56,7 @@ class MembershipWithdrawalServiceTest {
 
         var order = inOrder(entityManager, memberships);
         order.verify(entityManager).find(Club.class, 1L, LockModeType.PESSIMISTIC_WRITE);
-        order.verify(memberships).require(1L, 2L);
+        order.verify(memberships).requireVisible(1L, 2L, 7L);
         order.verify(memberships).requireAdmin(1L, 7L);
         order.verify(entityManager).refresh(target, LockModeType.PESSIMISTIC_WRITE);
     }
