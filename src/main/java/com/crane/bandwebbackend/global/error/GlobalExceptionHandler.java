@@ -7,6 +7,7 @@ import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
@@ -91,6 +92,18 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ErrorResponse> handle(MaxUploadSizeExceededException e) {
         return respondValidation(INVALID_REQUEST, List.of(ErrorDetail.of("file", "FILE_TOO_LARGE")));
+    }
+
+    // API 129: 429(code RULE_VIOLATION, reason RATE_LIMITED, Retry-After 초). API 127과 같은 형식
+    @ExceptionHandler(RateLimitedException.class)
+    public ResponseEntity<ErrorResponse> handle(RateLimitedException e) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(e.getRetryAfterSeconds()))
+                .body(ErrorResponse.of(
+                        ErrorCode.RULE_VIOLATION,
+                        e.getMessage(),
+                        List.of(ErrorDetail.of("request", "RATE_LIMITED")),
+                        List.of()));
     }
 
     // 낙관적 락 대상(performance, team, song, practice_schedule)
