@@ -95,6 +95,14 @@ class AuthSessionFlowTest {
         return mockMvc.perform(refreshRequest(refreshToken)).andReturn();
     }
 
+    private MvcResult refreshWithCookies(List<String> refreshTokens) throws Exception {
+        Cookie[] duplicated = refreshTokens.stream()
+                .map(token -> new Cookie(cookies.refreshName(), token))
+                .toArray(Cookie[]::new);
+        return mockMvc.perform(jsonPost("/api/v1/auth/refresh").cookie(duplicated))
+                .andReturn();
+    }
+
     private MockHttpServletRequestBuilder authed(MockHttpServletRequestBuilder request, Session session) {
         return request.cookie(new Cookie(cookies.accessName(), session.getAccessToken()));
     }
@@ -257,6 +265,32 @@ class AuthSessionFlowTest {
                 + " family_expires_at = '2000-01-01 00:00:00'");
         assertUnauthenticated(refresh(session.getRefreshToken()), "REFRESH_INVALID");
         assertThat(count("SELECT COUNT(*) FROM refresh_token")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("API 4: Refresh 쿠키가 둘 이상이면 순서와 관계없이 어느 것도 쓰지 않고 401 REFRESH_INVALID")
+    void duplicateRefreshCookies() throws Exception {
+        String first = fixture.login(kakao, ALICE).getRefreshToken();
+        String second = fixture.login(kakao, ALICE).getRefreshToken();
+
+        for (List<String> tokens : List.of(
+                List.of(first, second),
+                List.of(second, first),
+                List.of(first, "never-issued"),
+                List.of("never-issued", first),
+                List.of(first, first),
+                List.of(first, second, "never-issued"))) {
+            MvcResult result = refreshWithCookies(tokens);
+
+            assertUnauthenticated(result, "REFRESH_INVALID");
+            assertThat(result.getResponse().getHeaders("Set-Cookie")).isEmpty();
+        }
+
+        // 거부한 요청은 토큰을 회전하거나 폐기하지 않으므로, 쿠키가 하나면 그대로 재발급된다
+        assertThat(count("SELECT COUNT(*) FROM refresh_token WHERE revoked_at IS NULL"))
+                .isEqualTo(2);
+        assertThat(refresh(first).getResponse().getStatus()).isEqualTo(200);
+        assertThat(refresh(second).getResponse().getStatus()).isEqualTo(200);
     }
 
     @Test
