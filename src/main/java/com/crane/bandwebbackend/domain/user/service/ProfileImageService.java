@@ -4,6 +4,7 @@ import com.crane.bandwebbackend.domain.user.dto.ImageUploadResponse;
 import com.crane.bandwebbackend.global.error.BusinessException;
 import com.crane.bandwebbackend.global.error.ErrorCode;
 import com.crane.bandwebbackend.global.error.ErrorDetail;
+import com.crane.bandwebbackend.global.error.RateLimitedException;
 import com.crane.bandwebbackend.global.storage.ImagePurpose;
 import com.crane.bandwebbackend.global.storage.ImageStorage;
 import com.crane.bandwebbackend.global.storage.StorageProperties;
@@ -16,6 +17,8 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
@@ -38,25 +41,30 @@ public class ProfileImageService {
             "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(jpg|png|webp)";
     private static final Pattern CLUB_KEY = Pattern.compile("(?:^|/)(clubs/[0-9]+/" + TMP_KEY_FORMAT + ")$");
 
+    private static final int CONCURRENT_UPLOADS = 2;
+    private static final long PERMIT_WAIT_SECONDS = 5;
+
     private final ImageStorage storage;
     private final StorageProperties properties;
     private final Clock clock;
+    private final ImageUploadRateLimiter rateLimiter;
+    // ponytail: 서버 한 대 전제의 동시 처리 제한. 여러 대가 되면 서버마다 따로 적용된다
+    private final Semaphore processing = new Semaphore(CONCURRENT_UPLOADS, true);
 
-    // purpose가 없으면 USER_PROFILE. 파일이 없거나 검사에 실패하면 400
+    // purpose가 없으면 USER_PROFILE. 파일이 없거나 검사에 실패하면 400, 요청이 많으면 429
     public ImageUploadResponse upload(long userId, MultipartFile file, String purposeValue) {
         ImagePurpose purpose = parsePurpose(purposeValue);
         if (file == null) {
             throw invalid("file", "INVALID_VALUE");
         }
-        byte[] bytes;
-        try {
-            bytes = file.getBytes();
-        } catch (IOException e) {
-            throw invalid("file", "INVALID_IMAGE");
+        long retryAfterSeconds = rateLimiter.tryAcquire(String.valueOf(userId));
+        if (retryAfterSeconds > 0) {
+            throw new RateLimitedException(retryAfterSeconds);
         }
-        UploadedImage image = UploadedImage.validate(bytes, file.getContentType());
+        // 저장소 전송은 허가를 반환한 뒤에 한다. 전송이 느려도 다른 사진 처리를 막지 않는다
+        UploadedImage image = process(file);
         String key = purpose.tmpPrefixFor(userId) + UUID.randomUUID() + "." + image.getExtension();
-        storage.put(key, bytes, image.getContentType());
+        storage.put(key, image.getBytes(), image.getContentType());
         return ImageUploadResponse.builder()
                 .imageKey(key)
                 .previewUrl(storage.publicUrl(key))
@@ -66,6 +74,29 @@ public class ProfileImageService {
                         .atOffset(ZoneOffset.UTC)
                         .toLocalDateTime()))
                 .build();
+    }
+
+    // 사진을 읽고 처리하는 동안만 허가를 잡는다
+    private UploadedImage process(MultipartFile file) {
+        acquirePermit();
+        try {
+            return UploadedImage.validate(file.getBytes(), file.getContentType());
+        } catch (IOException e) {
+            throw invalid("file", "INVALID_IMAGE");
+        } finally {
+            processing.release();
+        }
+    }
+
+    private void acquirePermit() {
+        try {
+            if (processing.tryAcquire(PERMIT_WAIT_SECONDS, TimeUnit.SECONDS)) {
+                return;
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        throw new RateLimitedException(PERMIT_WAIT_SECONDS);
     }
 
     // 본인이 올린 USER_PROFILE 임시 키만 연결할 수 있다. 형식이 다르거나 없거나 만료됐으면 모두 같은 404(IMAGE_KEY_NOT_FOUND).

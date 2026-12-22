@@ -15,19 +15,20 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
 // 업로드 사진 검사(U-12): 2MiB 이하, JPG·PNG·WEBP만, 선언한 Content-Type과 파일 헤더 시그니처가 같아야 한다.
-// JPG·PNG는 실제로 디코딩한다. WebP는 Java에 기본 디코더가 없어 RIFF 헤더의 형식·크기만 확인한다(새 라이브러리를 쓰지 않는다)
+// 저장할 바이트(bytes)는 ImageNormalizer가 다시 만든 것이다. JPG·PNG는 축소해 다시 인코딩한다.
+// WebP는 Java에 기본 디코더가 없어 RIFF 헤더의 형식·크기를 확인하고 메타데이터만 없앤다(새 라이브러리를 쓰지 않는다)
 @Getter
 @RequiredArgsConstructor
 public class UploadedImage {
 
     public static final int MAX_BYTES = 2 * 1024 * 1024;
-    // 디코딩 폭탄 방지: 한 변과 전체 픽셀 수의 상한
-    // 프로필 사진 용도에 맞춰 낮게 잡는다(전체 디코딩 시 픽셀당 4바이트 안팎의 메모리를 쓴다)
+    // 디코딩 폭탄 방지: 한 변과 전체 픽셀 수의 상한. 프로필 사진 용도에 맞춰 낮게 잡는다
     private static final int MAX_SIDE = 4_096;
     private static final long MAX_PIXELS = 4_096L * 4_096L;
 
     private final String extension;
     private final String contentType;
+    private final byte[] bytes;
 
     // 실패하면 400 VALIDATION_ERROR(field file, reason FILE_TOO_LARGE·UNSUPPORTED_FORMAT·INVALID_IMAGE)
     public static UploadedImage validate(byte[] bytes, String declaredContentType) {
@@ -46,16 +47,24 @@ public class UploadedImage {
         if (detected == null || !detected.contentType.equals(declared)) {
             throw invalid("UNSUPPORTED_FORMAT");
         }
-        boolean ok = "image/webp".equals(declared) ? webpSizeOk(bytes) : decodes(bytes);
-        if (!ok) {
+        return new UploadedImage(detected.extension, declared, normalize(bytes, detected.extension));
+    }
+
+    private static byte[] normalize(byte[] bytes, String extension) {
+        boolean webp = "webp".equals(extension);
+        if (!(webp ? webpSizeOk(bytes) : headerSizeOk(bytes))) {
             throw invalid("INVALID_IMAGE");
         }
-        return detected;
+        try {
+            return webp ? ImageNormalizer.stripWebp(bytes) : ImageNormalizer.reencode(bytes, extension);
+        } catch (IOException | RuntimeException e) {
+            throw invalid("INVALID_IMAGE");
+        }
     }
 
     private static UploadedImage detect(byte[] b) {
         if (b.length >= 3 && (b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8 && (b[2] & 0xFF) == 0xFF) {
-            return new UploadedImage("jpg", "image/jpeg");
+            return new UploadedImage("jpg", "image/jpeg", b);
         }
         if (b.length >= 8
                 && (b[0] & 0xFF) == 0x89
@@ -66,16 +75,16 @@ public class UploadedImage {
                 && b[5] == 0x0A
                 && b[6] == 0x1A
                 && b[7] == 0x0A) {
-            return new UploadedImage("png", "image/png");
+            return new UploadedImage("png", "image/png", b);
         }
         if (b.length >= 12 && ascii(b, 0, "RIFF") && ascii(b, 8, "WEBP")) {
-            return new UploadedImage("webp", "image/webp");
+            return new UploadedImage("webp", "image/webp", b);
         }
         return null;
     }
 
-    // JPG·PNG: 크기를 먼저 확인한 뒤 실제로 디코딩한다
-    private static boolean decodes(byte[] bytes) {
+    // JPG·PNG: 디코딩 전에 헤더의 크기를 확인한다
+    private static boolean headerSizeOk(byte[] bytes) {
         try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
             Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
             if (!readers.hasNext()) {
@@ -84,10 +93,7 @@ public class UploadedImage {
             ImageReader reader = readers.next();
             try {
                 reader.setInput(in, true, true);
-                if (!sizeOk(reader.getWidth(0), reader.getHeight(0))) {
-                    return false;
-                }
-                return reader.read(0) != null;
+                return sizeOk(reader.getWidth(0), reader.getHeight(0));
             } finally {
                 reader.dispose();
             }

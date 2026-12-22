@@ -7,6 +7,7 @@ import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -15,11 +16,13 @@ import com.crane.bandwebbackend.domain.user.service.ProfileImageService;
 import com.crane.bandwebbackend.global.error.GlobalExceptionHandler;
 import com.crane.bandwebbackend.global.security.CookieFactory;
 import com.crane.bandwebbackend.global.security.JwtProvider;
+import com.crane.bandwebbackend.global.storage.ImageNormalizerTest;
 import com.crane.bandwebbackend.global.storage.InMemoryImageStorage;
 import com.crane.bandwebbackend.global.storage.InMemoryStorageConfig;
 import jakarta.servlet.http.Cookie;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -215,6 +218,40 @@ class ProfileImageApiTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.details[0].reason").value("INVALID_IMAGE"));
         assertThat(storage.size()).isEqualTo(stored + 1); // 실패한 요청은 저장하지 않는다
+    }
+
+    @Test
+    @DisplayName("API 129: 저장하는 사진에는 원본의 메타데이터가 남지 않는다")
+    void stripsMetadata() throws Exception {
+        byte[] jpg = ImageNormalizerTest.withExif(image("jpg", 16, 16), 1, ByteOrder.BIG_ENDIAN);
+
+        String json = mockMvc.perform(upload(me, jpg, "image/jpeg", null))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
+
+        String key = com.jayway.jsonpath.JsonPath.read(json, "$.data.imageKey");
+        assertThat(new String(storage.get(key).bytes, StandardCharsets.ISO_8859_1))
+                .doesNotContain(ImageNormalizerTest.EXIF_MARK);
+    }
+
+    @Test
+    @DisplayName("API 129: 같은 사용자의 업로드가 10분에 20회를 넘으면 429 RATE_LIMITED(실패한 요청도 센다)")
+    void rateLimited() throws Exception {
+        byte[] png = image("png", 8, 8);
+        for (int i = 0; i < 19; i++) {
+            mockMvc.perform(upload(me, png, "image/png", null)).andExpect(status().isCreated());
+        }
+        mockMvc.perform(upload(me, png, "image/gif", null)).andExpect(status().isBadRequest());
+
+        mockMvc.perform(upload(me, png, "image/png", null))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", matchesPattern("[1-9][0-9]*")))
+                .andExpect(jsonPath("$.error.code").value("RULE_VIOLATION"))
+                .andExpect(jsonPath("$.error.details[0].field").value("request"))
+                .andExpect(jsonPath("$.error.details[0].reason").value("RATE_LIMITED"));
+        mockMvc.perform(upload(other, png, "image/png", null)).andExpect(status().isCreated());
     }
 
     @Test
