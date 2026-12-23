@@ -63,16 +63,16 @@ public class MembershipWithdrawalService {
         if (club == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "동아리를 찾을 수 없습니다.");
         }
-        if (club.getStatus() != ClubStatus.ACTIVE) {
-            throw new BusinessException(ErrorCode.STATE_CONFLICT, "CLUB_INACTIVE", "비활성 동아리에서는 내보낼 수 없습니다.");
-        }
         // 잠금 안에서 대상과 요청자 권한을 다시 읽어 본인 탈퇴와 관리자 내보내기를 구분한다.
-        Membership target = memberships.require(clubId, membershipId);
+        Membership target = memberships.requireVisible(clubId, membershipId, actorUserId);
         boolean selfWithdrawal = target.getUser().getId().equals(actorUserId);
         if (selfWithdrawal) {
             memberships.requireMember(clubId, actorUserId);
         } else {
             memberships.requireAdmin(clubId, actorUserId);
+        }
+        if (club.getStatus() != ClubStatus.ACTIVE) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "CLUB_INACTIVE", "비활성 동아리에서는 내보낼 수 없습니다.");
         }
         entityManager.refresh(target, LockModeType.PESSIMISTIC_WRITE);
         if (target.getStatus() != MembershipStatus.ACTIVE

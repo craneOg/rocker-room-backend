@@ -43,28 +43,31 @@ public class MembershipDecisionService {
             String reason) {
         // 취소·승인 직렬화(§0.4): 동아리 행을 먼저 잠근다.
         entityManager.find(Club.class, clubId, LockModeType.PESSIMISTIC_WRITE);
-        // 요청자가 기대한 원본 상태와 현재 데이터가 같은지 먼저 확인한다.
+        // 권한을 상태보다 먼저 검사한다. 승인·거절은 임원만, 초대 수락·거절은 본인만 한다.
+        boolean invitation = expectedSource == MembershipStatus.INVITED;
+        if (!invitation) {
+            members.requireAdmin(clubId, actorUserId);
+        }
         Membership member = members.require(clubId, membershipId);
+        if (invitation && !member.getUser().getId().equals(actorUserId)) {
+            // 소속이 없는 사용자에게는 대상이 없을 때와 같은 404를 준다
+            if (!members.exists(clubId, actorUserId)) {
+                throw new BusinessException(ErrorCode.NOT_FOUND, "소속을 찾을 수 없습니다.");
+            }
+            throw new BusinessException(
+                    ErrorCode.FORBIDDEN,
+                    target == MembershipStatus.ACTIVE ? "초대받은 본인만 수락할 수 있습니다." : "초대받은 본인만 거절할 수 있습니다.");
+        }
         if (member.getStatus() != expectedSource) {
             throw new BusinessException(ErrorCode.STATE_CONFLICT, "INVALID_STATE", "처리할 수 없는 소속 상태입니다.");
         }
         if (member.getClub().getStatus() != ClubStatus.ACTIVE) {
             throw new BusinessException(ErrorCode.STATE_CONFLICT, "CLUB_INACTIVE", "비활성 동아리에서는 처리할 수 없습니다.");
         }
-        // 초대 수락·거절은 본인만, 가입 신청 승인·거절은 관리자만 수행한다.
-        if (target == MembershipStatus.ACTIVE && member.getStatus() == MembershipStatus.INVITED) {
-            if (!member.getUser().getId().equals(actorUserId)) {
-                throw new BusinessException(ErrorCode.FORBIDDEN, "초대받은 본인만 수락할 수 있습니다.");
-            }
-            if (!LocalDateTime.now(ZoneOffset.UTC).isBefore(members.invitationExpiresAt(member))) {
-                throw new BusinessException(ErrorCode.STATE_CONFLICT, "INVITATION_EXPIRED", "초대가 만료되었습니다.");
-            }
-        } else if (target == MembershipStatus.DECLINED && member.getStatus() == MembershipStatus.INVITED) {
-            if (!member.getUser().getId().equals(actorUserId)) {
-                throw new BusinessException(ErrorCode.FORBIDDEN, "초대받은 본인만 거절할 수 있습니다.");
-            }
-        } else {
-            members.requireAdmin(clubId, actorUserId);
+        if (invitation
+                && target == MembershipStatus.ACTIVE
+                && !LocalDateTime.now(ZoneOffset.UTC).isBefore(members.invitationExpiresAt(member))) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "INVITATION_EXPIRED", "초대가 만료되었습니다.");
         }
         // 원본 상태와 목표 상태의 허용 조합을 최종 확인한다.
         boolean allowed = (member.getStatus() == MembershipStatus.PENDING

@@ -49,6 +49,7 @@ public final class SongRequests {
         private boolean assignedTeamIdPresent;
 
         // null = 생략(연주자 변경 없음)
+        @Size(max = 100)
         private List<@NotNull @Valid Session> sessions;
 
         // decision_note에 최근 사유로 남김. LOCKED면 필수
@@ -92,6 +93,7 @@ public final class SongRequests {
         private SongStatus status;
 
         // 필요 편성(선택). API-079와 같은 검사
+        @Size(max = 100)
         private List<@NotNull @Valid Requirement> requirements;
     }
 
@@ -222,6 +224,7 @@ public final class SongRequests {
         private Long version;
 
         @NotNull
+        @Size(max = 100)
         private List<@NotNull @Valid Session> items;
 
         @Size(max = 500)
@@ -238,6 +241,7 @@ public final class SongRequests {
         private Long version;
 
         @NotNull
+        @Size(max = 100)
         private List<@NotNull @Valid Requirement> items;
 
         // LOCKED 공연이면 필수(X-02)

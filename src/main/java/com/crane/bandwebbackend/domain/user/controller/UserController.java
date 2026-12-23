@@ -20,6 +20,7 @@ import com.crane.bandwebbackend.global.security.CookieFactory;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import java.util.Set;
@@ -88,7 +89,7 @@ public class UserController {
     @GetMapping("/me/memberships")
     public MyMembershipsResponse myMemberships(
             @AuthenticationPrincipal AuthPrincipal principal,
-            @RequestParam(required = false) Set<MembershipStatus> status,
+            @RequestParam(required = false) Set<@NotNull MembershipStatus> status,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "100") @Min(1) @Max(100) int size) {
         return myMembershipService.list(principal.userId(), status, page, size);

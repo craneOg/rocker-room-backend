@@ -43,7 +43,7 @@ public class ClubDiscoveryController {
     public PageResponse<JoinPreviewResponse> search(
             @AuthenticationPrincipal AuthPrincipal principal,
             @RequestParam String q,
-            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "0") @Min(0) @Max(1_000_000) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
         return discoveryService.search(principal.userId(), q, page, size);
     }

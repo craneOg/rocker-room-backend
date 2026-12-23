@@ -16,6 +16,8 @@ import com.crane.bandwebbackend.global.security.CookieFactory;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
+import java.util.Arrays;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -117,11 +119,8 @@ public class AuthController {
     // API 4: 토큰은 본문이 아니라 Set-Cookie로만 준다. Refresh 쿠키는 이 경로에만 실린다
     @PostMapping(value = "/refresh", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ApiResponse<RefreshResponse>> refresh(HttpServletRequest request) {
-        Cookie refreshCookie = WebUtils.getCookie(request, cookies.refreshName());
         AuthRefreshService.Result result = authRefreshService.refresh(
-                refreshCookie == null ? null : refreshCookie.getValue(),
-                request.getRemoteAddr(),
-                request.getHeader(HttpHeaders.USER_AGENT));
+                refreshToken(request), request.getRemoteAddr(), request.getHeader(HttpHeaders.USER_AGENT));
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
                 .header(
@@ -182,6 +181,18 @@ public class AuthController {
                         HttpHeaders.SET_COOKIE,
                         cookies.refresh(result.getTokens().getRefreshToken()).toString())
                 .body(ApiResponse.ok(result.getBody()));
+    }
+
+    // 같은 이름의 쿠키가 둘 이상이면 어느 것이 서버가 준 값인지 구분할 수 없으므로, 쿠키가 없을 때와 똑같이 처리한다
+    private String refreshToken(HttpServletRequest request) {
+        if (request.getCookies() == null) {
+            return null;
+        }
+        List<String> tokens = Arrays.stream(request.getCookies())
+                .filter(cookie -> cookies.refreshName().equals(cookie.getName()))
+                .map(Cookie::getValue)
+                .toList();
+        return tokens.size() == 1 ? tokens.get(0) : null;
     }
 
     private String restorationToken(HttpServletRequest request) {

@@ -27,9 +27,11 @@ public class ParticipantImpactService {
     /** 공연 참여 정보를 조회한다 */
     @Transactional(readOnly = true)
     public ParticipantImpactResponse read(Long clubId, Long performanceId, Long participantId, Long actorUserId) {
-        // 대상 참여자는 본인 또는 관리자만 영향 정보를 볼 수 있다.
+        // 대상 참여자는 본인 또는 관리자만 영향 정보를 볼 수 있다. G-05: 본인도 활동·휴학·졸업 소속이어야 한다
         PerformanceMember member = require(clubId, performanceId, participantId);
-        if (!member.getMembership().getUser().getId().equals(actorUserId)) {
+        if (member.getMembership().getUser().getId().equals(actorUserId)) {
+            memberships.requireMember(clubId, actorUserId);
+        } else {
             memberships.requireAdmin(clubId, actorUserId);
         }
         // 팀·곡·일정 연결을 각각 조회해 제거 영향 목록을 구성한다.

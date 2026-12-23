@@ -43,15 +43,15 @@ public class PerformancePolicyEditService {
     /** 공연 수정한다 */
     @Transactional
     public PolicyUpdateResponse update(Long clubId, Long performanceId, Long actorUserId, JsonNode body) {
+        // 0.4: 정책·곡을 읽기 전에 공연 행을 잠근다.
+        var locked = performances.findWithLockByIdAndClub_Id(performanceId, clubId);
         // 관리자 권한과 정책 JSON 구조를 확인하고 투표 방식은 전용 API로 분리한다.
         memberships.requireAdmin(clubId, actorUserId);
         if (body == null || !body.isObject() || !body.hasNonNull("version") || body.has("voteMethod")) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "정책 요청이 유효하지 않습니다.");
         }
         // 공연의 동아리·상태·버전을 검증해 오래된 정책 수정 요청을 차단한다.
-        var performance = performances
-                .findByIdAndClub_Id(performanceId, clubId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "공연을 찾을 수 없습니다."));
+        var performance = locked.orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "공연을 찾을 수 없습니다."));
         if (performance.getClub().getStatus() != ClubStatus.ACTIVE) {
             throw new BusinessException(ErrorCode.STATE_CONFLICT, "CLUB_INACTIVE", "비활성 동아리에서는 수정할 수 없습니다.");
         }

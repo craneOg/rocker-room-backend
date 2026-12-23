@@ -40,6 +40,11 @@ public class PerformanceService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "공연을 찾을 수 없습니다."));
     }
 
+    /** 공연 행을 트랜잭션의 첫 읽기로 잠근다(0.4). 없는 공연의 404는 호출자가 권한 확인 뒤에 낸다. */
+    public Optional<Performance> lock(Long clubId, Long performanceId) {
+        return repository.findWithLockByIdAndClub_Id(performanceId, clubId);
+    }
+
     /** 변경 트랜잭션에서 공연 행을 잠근 채 동아리 경계를 확인한다. */
     public Performance requireLocked(Long clubId, Long performanceId) {
         return repository

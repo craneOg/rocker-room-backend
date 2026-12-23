@@ -64,6 +64,8 @@ public class ScheduleEditService {
     /** 일정 수정한다 */
     @Transactional
     public EditResult edit(Long clubId, Long performanceId, Long scheduleId, Long actorUserId, JsonNode body) {
+        // 0.4: 일정·공연 상태를 읽기 전에 공연 행을 잠근다. 없는 공연은 아래 일정 조회가 404로 처리한다.
+        performances.lock(clubId, performanceId);
         // 일정 수정 권한과 낙관적 잠금에 사용할 요청 버전을 먼저 검증한다.
         membershipService.requireAdmin(clubId, actorUserId);
         if (body == null || !body.isObject() || !body.hasNonNull("version")) {
@@ -551,6 +553,12 @@ public class ScheduleEditService {
         // 배열 형식과 각 ID의 양수 여부를 검증한다.
         if (node == null || !node.isArray()) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, field + "은 배열이어야 합니다.");
+        }
+        if (node.size() > 100) {
+            throw new BusinessException(
+                    ErrorCode.VALIDATION_ERROR,
+                    field + "은 100개 이하여야 합니다.",
+                    List.of(ErrorDetail.of(field, "INVALID_VALUE")));
         }
         List<Long> result = new ArrayList<>();
         for (JsonNode item : node) {

@@ -31,6 +31,7 @@ public final class TeamRequests {
         private String name;
 
         @Valid
+        @Size(max = 100)
         private List<Member> members;
 
         @IdString

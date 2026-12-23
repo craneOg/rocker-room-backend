@@ -79,7 +79,7 @@ public class PracticeScheduleController {
             @RequestParam(required = false) String songId,
             @RequestParam(defaultValue = "false") boolean mine,
             HttpServletRequest request) {
-        if (page < 0 || size < 1 || size > 100) {
+        if (page < 0 || page > 1_000_000 || size < 1 || size > 100) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "page 또는 size 범위가 유효하지 않습니다.");
         }
         if (!sort.equals("startAt,asc")) {

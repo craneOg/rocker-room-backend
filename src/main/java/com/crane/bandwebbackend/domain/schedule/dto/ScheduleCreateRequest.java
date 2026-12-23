@@ -47,8 +47,10 @@ public class ScheduleCreateRequest {
     private Boolean forAllParticipants;
 
     @JsonProperty("teamIds")
+    @Size(max = 100)
     private List<String> teamIds;
 
     @JsonProperty("songIds")
+    @Size(max = 100)
     private List<String> songIds;
 }

@@ -18,6 +18,7 @@ import java.time.ZoneOffset;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -69,6 +70,17 @@ public class MembershipService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "소속을 찾을 수 없습니다."));
     }
 
+    /** 본인 소속은 상태와 관계없이 돌려준다. 그 밖에는 요청자 소속을 먼저 확인해, 외부인에게 대상 존재 여부가 드러나지 않게 한다 */
+    @Transactional(readOnly = true)
+    public Membership requireVisible(Long clubId, Long membershipId, Long actorUserId) {
+        Optional<Membership> target = repository.findByIdAndClub_Id(membershipId, clubId);
+        if (target.isPresent() && target.get().getUser().getId().equals(actorUserId)) {
+            return target.get();
+        }
+        requireMember(clubId, actorUserId);
+        return require(clubId, membershipId);
+    }
+
     /** 소속 소속 여부를 확인한다 */
     @Transactional(readOnly = true)
     public Membership requireMember(Long clubId, Long actorUserId) {
@@ -100,7 +112,7 @@ public class MembershipService {
     @Transactional(readOnly = true)
     public Membership detail(Long clubId, Long membershipId, Long actorUserId) {
         // 본인에게는 비활성 이력도 보여 주고, 타인 상세는 관리자 또는 정회원에게만 허용한다.
-        Membership target = require(clubId, membershipId);
+        Membership target = requireVisible(clubId, membershipId, actorUserId);
         if (!target.getUser().getId().equals(actorUserId)) {
             Membership actor = requireMember(clubId, actorUserId);
             boolean admin = actor.getRole() == MembershipRole.CLUB_ADMIN
@@ -248,10 +260,13 @@ public class MembershipService {
     @Transactional
     public Membership cancelJoinRequest(Long clubId, Long requestId, Long actorUserId) {
         // 승인과 직렬화하고 비활성 동아리는 거부한다(§0.4, G-08)
-        entityLookup.lockActiveClub(clubId);
+        Club club = entityLookup.lockClub(clubId);
         Membership request = require(clubId, requestId);
         if (!request.getUser().getId().equals(actorUserId)) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "소속을 찾을 수 없습니다.");
+        }
+        if (club.getStatus() != ClubStatus.ACTIVE) {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, "CLUB_INACTIVE", "비활성 동아리에서는 변경할 수 없습니다.");
         }
         if (request.getStatus() != MembershipStatus.PENDING) {
             throw BusinessException.invalidState("대기 중인 신청만 취소할 수 있습니다.");

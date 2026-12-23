@@ -32,7 +32,8 @@ class ScheduleTransitionServiceTest {
             schedules,
             entityManager,
             mock(com.crane.bandwebbackend.global.audit.AuditRecorder.class),
-            edits);
+            edits,
+            mock(com.crane.bandwebbackend.domain.performance.service.PerformanceService.class));
 
     @Test
     void confirmRequiresExplicitRetryWhenScheduleHasWarnings() {

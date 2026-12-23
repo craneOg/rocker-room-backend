@@ -49,13 +49,15 @@ public class ScheduleCreateService {
     @Transactional
     public ScheduleEditService.EditResult create(
             Long clubId, Long performanceId, Long actorUserId, ScheduleCreateRequest request) {
+        // 0.4: 상태를 읽기 전에 공연 행을 잠가 공연 취소·종료와 겹치지 않게 한다.
+        var locked = performances.lock(clubId, performanceId);
         // 관리자 권한과 필수 시간 입력을 확인한다.
         memberships.requireAdmin(clubId, actorUserId);
         if (request == null || request.getStartAt() == null || request.getEndAt() == null) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "시작·종료 시각이 필요합니다.");
         }
         // 동아리와 공연 상태가 일정 생성을 허용하는지 검사한다.
-        var performance = performances.require(clubId, performanceId);
+        var performance = locked.orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "공연을 찾을 수 없습니다."));
         if (performance.getClub().getStatus() != ClubStatus.ACTIVE) {
             throw new BusinessException(ErrorCode.STATE_CONFLICT, "CLUB_INACTIVE", "비활성 동아리에서는 일정을 만들 수 없습니다.");
         }
