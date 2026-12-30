@@ -1,0 +1,110 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: 되돌릴 커밋(40자). 비우면 main 최신 커밋을 빌드해 배포
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false # 서버에서 교체하는 도중에 끊지 않는다
+
+jobs:
+  build:
+    if: ${{ !inputs.commit }} # 되돌릴 때는 S3에 있는 jar를 그대로 쓴다
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - run: ./gradlew bootJar
+      - run: mv build/libs/band-web-backend-0.0.1-SNAPSHOT.jar app.jar
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app-jar
+          path: app.jar
+          retention-days: 1
+          if-no-files-found: error
+
+  # AWS 권한은 빌드와 나눠 이 작업에만 준다(빌드가 내려받는 라이브러리가 권한을 쓰지 못하게)
+  deploy:
+    needs: build
+    if: ${{ !failure() && !cancelled() }} # build를 건너뛴 되돌리기에서도 실행한다
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: production
+    permissions:
+      id-token: write
+    env:
+      COMMIT: ${{ inputs.commit || github.sha }}
+      DEPLOY_BUCKET: ${{ secrets.DEPLOY_BUCKET }}
+      INSTANCE_ID: ${{ secrets.INSTANCE_ID }}
+    steps:
+      - name: 커밋 형식 확인
+        run: |
+          if [[ ! $COMMIT =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::커밋은 40자 전체를 입력해야 합니다."
+            exit 1
+          fi
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_REGION }}
+          mask-aws-account-id: true # 저장소가 공개라 로그도 공개된다
+
+      - if: ${{ !inputs.commit }}
+        uses: actions/download-artifact@v8
+        with:
+          name: app-jar
+
+      - name: S3에 jar 올리기
+        if: ${{ !inputs.commit }}
+        run: aws s3 cp app.jar "s3://$DEPLOY_BUCKET/releases/$COMMIT.jar" --only-show-errors
+
+      # 서버에 접속하지 않고 SSM 문서로 /opt/rockerroom/deploy.sh 실행만 요청한다
+      - name: 서버에 배포
+        run: |
+          command_id=$(aws ssm send-command \
+            --document-name rockerroom-deploy \
+            --instance-ids "$INSTANCE_ID" \
+            --parameters "commit=$COMMIT" \
+            --timeout-seconds 60 \
+            --query Command.CommandId --output text)
+          echo "SSM 명령: $command_id"
+
+          invocation() {
+            aws ssm get-command-invocation \
+              --command-id "$command_id" --instance-id "$INSTANCE_ID" \
+              --query "$1" --output text
+          }
+
+          status=Pending
+          deadline=$((SECONDS + 1200))
+          while ((SECONDS < deadline)); do
+            sleep 5
+            # 요청 직후에는 결과가 아직 조회되지 않을 수 있어 다시 시도한다
+            status=$(invocation Status) || continue
+            case $status in
+              Success | Failed | Cancelled | TimedOut) break ;;
+            esac
+          done
+
+          # 표준 오류에는 서버 정보가 섞일 수 있어 공개 로그에 출력하지 않는다
+          invocation StandardOutputContent || true
+          if [[ $status != Success ]]; then
+            echo "::error::배포 실패(SSM 상태: $status). 자세한 오류는 AWS 콘솔의 Run Command 기록과 서버 로그에서 확인하세요."
+            exit 1
+          fi

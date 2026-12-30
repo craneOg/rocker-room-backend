@@ -14,6 +14,15 @@ Swagger UI: `http://localhost:8080/swagger-ui/index.html` (local 프로필에서
 
 `./gradlew spotlessApply spotlessCheck checkstyleMain checkstyleTest test` (Docker 실행 필요, Testcontainers)
 
+## 배포
+
+`main`에 병합하면 `.github/workflows/deploy.yml`이 jar를 빌드해 S3에 올리고, SSM으로 서버의 `/opt/rockerroom/deploy.sh`를 실행한다. 새 버전이 상태 확인에 실패하면 서버가 이전 jar로 되돌리고 작업은 실패로 끝난다. DB는 되돌리지 않는다.
+
+- 이전 버전으로 되돌리기: Actions → Deploy → Run workflow에서 브랜치는 `main`, commit에는 되돌릴 커밋 40자를 넣는다(S3에 jar가 남아 있는 90일 이내).
+- `deploy/deploy.sh`는 자동으로 서버에 반영되지 않는다. 고쳤으면 서버의 파일도 바꾼다.
+- 서버 설정: `/etc/rockerroom/deploy.env`에 `DEPLOY_BUCKET`, `AWS_REGION`
+- DB 백업: 배포할 때마다 서버의 `/var/backups/rockerroom`에 저장하고 최근 7개만 남긴다.
+
 ## 다음 작업
 
 auth 도메인 구현 시 입력:
